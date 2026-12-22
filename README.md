@@ -2,7 +2,7 @@
 
 Type what you want to see, and your own computer makes the picture. You watch it print, one ink at a time. No account and no upload: your words and your pictures stay on your computer.
 
-![The app halfway through a picture](assets/app.png)
+<p align="center"><img src="assets/printing.jpg" alt="The app at step 15 of 20, with the lighthouse half printed" width="49%"> <img src="assets/printed.jpg" alt="The finished picture of a lighthouse above huge waves" width="49%"></p>
 
 ## Start it
 
