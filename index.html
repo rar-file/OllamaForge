@@ -1,1937 +1,571 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DreamForge | Local AI Image Generator</title>
-    <meta name="description" content="Generate stunning AI images locally - supports Stable Diffusion WebUI, Ollama, and ComfyUI">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        :root {
-            --bg-primary: #0a0a0f;
-            --bg-secondary: #12121a;
-            --bg-tertiary: #1a1a25;
-            --bg-card: rgba(26, 26, 37, 0.8);
-            --border-subtle: rgba(255, 255, 255, 0.06);
-            --border-accent: rgba(139, 92, 246, 0.3);
-            --text-primary: #f0f0f5;
-            --text-secondary: #8888a0;
-            --text-muted: #55556a;
-            --accent-violet: #8b5cf6;
-            --accent-pink: #ec4899;
-            --accent-cyan: #06b6d4;
-            --accent-emerald: #10b981;
-            --accent-amber: #f59e0b;
-            --gradient-primary: linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%);
-            --shadow-glow: 0 0 40px rgba(139, 92, 246, 0.15);
-            --radius-sm: 8px;
-            --radius-md: 12px;
-            --radius-lg: 16px;
-            --radius-xl: 24px;
-        }
-
-        body {
-            font-family: 'Space Grotesk', -apple-system, sans-serif;
-            background: var(--bg-primary);
-            color: var(--text-primary);
-            min-height: 100vh;
-            overflow-x: hidden;
-        }
-
-        .bg-grid {
-            position: fixed;
-            inset: 0;
-            background-image: 
-                linear-gradient(rgba(139, 92, 246, 0.03) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(139, 92, 246, 0.03) 1px, transparent 1px);
-            background-size: 60px 60px;
-            pointer-events: none;
-            z-index: 0;
-        }
-
-        .bg-gradient-orbs {
-            position: fixed;
-            inset: 0;
-            overflow: hidden;
-            pointer-events: none;
-            z-index: 0;
-        }
-
-        .orb {
-            position: absolute;
-            border-radius: 50%;
-            filter: blur(80px);
-            opacity: 0.4;
-            animation: float 20s ease-in-out infinite;
-        }
-
-        .orb-1 { width: 400px; height: 400px; background: var(--accent-violet); top: -100px; left: -100px; }
-        .orb-2 { width: 300px; height: 300px; background: var(--accent-pink); bottom: -50px; right: -50px; animation-delay: -5s; }
-        .orb-3 { width: 250px; height: 250px; background: var(--accent-cyan); top: 50%; left: 50%; transform: translate(-50%, -50%); animation-delay: -10s; }
-
-        @keyframes float {
-            0%, 100% { transform: translate(0, 0) scale(1); }
-            25% { transform: translate(30px, -30px) scale(1.05); }
-            50% { transform: translate(-20px, 20px) scale(0.95); }
-            75% { transform: translate(20px, 30px) scale(1.02); }
-        }
-
-        .app-container { display: flex; min-height: 100vh; position: relative; z-index: 1; }
-
-        /* Sidebar */
-        .sidebar {
-            width: 280px;
-            background: var(--bg-secondary);
-            border-right: 1px solid var(--border-subtle);
-            display: flex;
-            flex-direction: column;
-            flex-shrink: 0;
-        }
-
-        .sidebar-header { padding: 1.5rem; border-bottom: 1px solid var(--border-subtle); }
-
-        .logo { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
-
-        .logo-icon {
-            width: 42px; height: 42px;
-            background: var(--gradient-primary);
-            border-radius: var(--radius-md);
-            display: flex; align-items: center; justify-content: center;
-            position: relative;
-            box-shadow: 0 4px 15px rgba(139, 92, 246, 0.4);
-        }
-
-        .logo-icon svg {
-            width: 24px;
-            height: 24px;
-            fill: white;
-        }
-
-        .logo-text {
-            font-size: 1.35rem;
-            font-weight: 700;
-            background: var(--gradient-primary);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            letter-spacing: -0.02em;
-        }
-
-        .logo-badge {
-            font-size: 0.5rem;
-            background: var(--accent-emerald);
-            color: white;
-            padding: 0.15rem 0.35rem;
-            border-radius: 4px;
-            font-weight: 600;
-            letter-spacing: 0.05em;
-            margin-left: 0.5rem;
-            text-transform: uppercase;
-        }
-
-        .sidebar-actions { display: flex; gap: 0.5rem; }
-
-        .btn-sidebar {
-            flex: 1;
-            padding: 0.625rem 0.875rem;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-sm);
-            color: var(--text-secondary);
-            font-size: 0.8125rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            font-family: inherit;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.375rem;
-        }
-
-        .btn-sidebar:hover { background: var(--bg-card); color: var(--text-primary); border-color: var(--border-accent); }
-        .btn-sidebar.danger:hover { border-color: rgba(239, 68, 68, 0.5); color: #ef4444; }
-
-        .sidebar-content { flex: 1; overflow-y: auto; padding: 1rem; }
-
-        .history-section-title {
-            font-size: 0.6875rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.1em;
-            color: var(--text-muted);
-            margin-bottom: 0.75rem;
-            padding: 0 0.5rem;
-        }
-
-        .history-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; }
-
-        .history-item {
-            position: relative;
-            aspect-ratio: 1;
-            border-radius: var(--radius-md);
-            overflow: hidden;
-            cursor: pointer;
-            background: var(--bg-tertiary);
-            border: 2px solid transparent;
-            transition: all 0.25s ease;
-        }
-
-        .history-item:hover { border-color: var(--accent-violet); transform: scale(1.02); box-shadow: var(--shadow-glow); }
-        .history-item img { width: 100%; height: 100%; object-fit: cover; }
-
-        .history-item-overlay {
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 50%);
-            opacity: 0;
-            transition: opacity 0.2s ease;
-            display: flex;
-            flex-direction: column;
-            justify-content: flex-end;
-            padding: 0.5rem;
-        }
-
-        .history-item:hover .history-item-overlay { opacity: 1; }
-
-        .history-item-prompt {
-            font-size: 0.6875rem;
-            color: rgba(255,255,255,0.9);
-            line-height: 1.3;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-
-        .history-item-delete {
-            position: absolute;
-            top: 0.375rem; right: 0.375rem;
-            width: 24px; height: 24px;
-            background: rgba(239, 68, 68, 0.9);
-            border: none;
-            border-radius: 50%;
-            color: white;
-            font-size: 14px;
-            cursor: pointer;
-            opacity: 0;
-            transition: all 0.2s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        .history-item:hover .history-item-delete { opacity: 1; }
-        .history-item-delete:hover { transform: scale(1.1); background: #ef4444; }
-
-        .history-empty {
-            grid-column: 1 / -1;
-            text-align: center;
-            padding: 2rem 1rem;
-            color: var(--text-muted);
-            font-size: 0.875rem;
-        }
-
-        .history-empty-icon { font-size: 2rem; margin-bottom: 0.5rem; opacity: 0.5; }
-
-        /* Main Content */
-        .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-
-        .main-header {
-            padding: 0.75rem 1.5rem;
-            border-bottom: 1px solid var(--border-subtle);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background: rgba(10, 10, 15, 0.5);
-            backdrop-filter: blur(10px);
-        }
-
-        .view-tabs { display: flex; background: var(--bg-tertiary); border-radius: var(--radius-sm); padding: 4px; }
-
-        .view-tab {
-            padding: 0.5rem 1rem;
-            background: transparent;
-            border: none;
-            color: var(--text-secondary);
-            font-size: 0.8125rem;
-            font-weight: 500;
-            cursor: pointer;
-            border-radius: 6px;
-            transition: all 0.2s ease;
-            font-family: inherit;
-        }
-
-        .view-tab.active { background: var(--accent-violet); color: white; }
-        .view-tab:not(.active):hover { color: var(--text-primary); }
-
-        .header-actions { display: flex; gap: 0.75rem; align-items: center; }
-
-        .keyboard-hint {
-            font-size: 0.6875rem;
-            color: var(--text-muted);
-            background: var(--bg-tertiary);
-            padding: 0.25rem 0.5rem;
-            border-radius: 4px;
-            font-family: 'JetBrains Mono', monospace;
-        }
-
-        .generator-area { flex: 1; display: flex; overflow: hidden; }
-
-        .generator-panel {
-            flex: 1;
-            display: flex;
-            flex-direction: row;
-            padding: 1.5rem;
-            overflow: hidden;
-            gap: 1.5rem;
-            width: 100%;
-        }
-
-        .generator-left {
-            flex: 0 0 520px;
-            display: flex;
-            flex-direction: column;
-            overflow-y: auto;
-            padding-right: 0.5rem;
-        }
-
-        .generator-right {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-            overflow-y: auto;
-            position: sticky;
-            top: 0;
-        }
-
-        /* Backend Status */
-        .backend-status {
-            display: flex;
-            gap: 0.5rem;
-            margin-bottom: 1.5rem;
-            flex-wrap: wrap;
-        }
-
-        .backend-badge {
-            padding: 0.5rem 1rem;
-            background: var(--bg-card);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-md);
-            font-size: 0.75rem;
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .backend-badge:hover { border-color: var(--border-accent); }
-        .backend-badge.active { border-color: var(--accent-violet); background: rgba(139, 92, 246, 0.1); }
-        .backend-badge.unavailable { opacity: 0.5; cursor: not-allowed; }
-
-        .backend-dot {
-            width: 8px; height: 8px;
-            border-radius: 50%;
-            background: #ef4444;
-        }
-
-        .backend-dot.online { background: var(--accent-emerald); animation: pulse 2s ease-in-out infinite; }
-
-        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-
-        /* Prompt Container */
-        .prompt-container {
-            background: var(--bg-card);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-xl);
-            padding: 1.25rem;
-            margin-bottom: 1.5rem;
-            transition: all 0.3s ease;
-        }
-
-        .prompt-container:focus-within { border-color: var(--border-accent); box-shadow: var(--shadow-glow); }
-
-        .prompt-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 0.75rem;
-        }
-
-        .prompt-label {
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-muted);
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-        }
-
-        .prompt-label-icon { color: var(--accent-violet); }
-
-        .prompt-suggestions { display: flex; gap: 0.375rem; flex-wrap: wrap; }
-
-        .prompt-suggestion {
-            padding: 0.25rem 0.625rem;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-subtle);
-            border-radius: 20px;
-            color: var(--text-secondary);
-            font-size: 0.6875rem;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            font-family: inherit;
-        }
-
-        .prompt-suggestion:hover { background: var(--accent-violet); color: white; border-color: var(--accent-violet); }
-
-        .prompt-textarea {
-            width: 100%;
-            min-height: 80px;
-            background: transparent;
-            border: none;
-            color: var(--text-primary);
-            font-family: inherit;
-            font-size: 1rem;
-            line-height: 1.6;
-            resize: none;
-            outline: none;
-        }
-
-        .prompt-textarea::placeholder { color: var(--text-muted); }
-
-        .prompt-footer {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-top: 0.75rem;
-            padding-top: 0.75rem;
-            border-top: 1px solid var(--border-subtle);
-        }
-
-        .char-count {
-            font-size: 0.75rem;
-            color: var(--text-muted);
-            font-family: 'JetBrains Mono', monospace;
-        }
-
-        /* Negative Prompt */
-        .negative-prompt-container {
-            background: var(--bg-card);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-lg);
-            padding: 1rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .negative-prompt-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            cursor: pointer;
-        }
-
-        .negative-prompt-label {
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-muted);
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-        }
-
-        .negative-prompt-toggle {
-            font-size: 0.875rem;
-            color: var(--text-muted);
-            transition: transform 0.2s ease;
-        }
-
-        .negative-prompt-toggle.open { transform: rotate(180deg); }
-
-        .negative-prompt-content {
-            display: none;
-            margin-top: 0.75rem;
-        }
-
-        .negative-prompt-content.open { display: block; }
-
-        .negative-prompt-textarea {
-            width: 100%;
-            min-height: 60px;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-sm);
-            padding: 0.75rem;
-            color: var(--text-primary);
-            font-family: inherit;
-            font-size: 0.875rem;
-            line-height: 1.5;
-            resize: none;
-            outline: none;
-        }
-
-        .negative-prompt-textarea:focus { border-color: var(--accent-violet); }
-        .negative-prompt-textarea::placeholder { color: var(--text-muted); }
-
-        /* Settings Grid */
-        .settings-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 1rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .setting-card {
-            background: var(--bg-card);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-lg);
-            padding: 1rem;
-            transition: all 0.2s ease;
-        }
-
-        .setting-card:hover { border-color: var(--border-accent); }
-
-        .setting-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 0.75rem;
-        }
-
-        .setting-label {
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-muted);
-        }
-
-        .setting-value {
-            font-size: 0.875rem;
-            font-weight: 600;
-            color: var(--accent-violet);
-            font-family: 'JetBrains Mono', monospace;
-        }
-
-        .setting-slider {
-            width: 100%;
-            height: 6px;
-            background: var(--bg-tertiary);
-            border-radius: 3px;
-            -webkit-appearance: none;
-            cursor: pointer;
-        }
-
-        .setting-slider::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            width: 18px; height: 18px;
-            background: var(--gradient-primary);
-            border-radius: 50%;
-            cursor: pointer;
-            box-shadow: 0 2px 8px rgba(139, 92, 246, 0.4);
-            transition: transform 0.2s ease;
-        }
-
-        .setting-slider::-webkit-slider-thumb:hover { transform: scale(1.15); }
-
-        .setting-slider::-moz-range-thumb {
-            width: 18px; height: 18px;
-            background: linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%);
-            border: none;
-            border-radius: 50%;
-            cursor: pointer;
-        }
-
-        .setting-select {
-            width: 100%;
-            padding: 0.625rem 0.875rem;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-sm);
-            color: var(--text-primary);
-            font-family: inherit;
-            font-size: 0.875rem;
-            cursor: pointer;
-            appearance: none;
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%238888a0' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
-            background-repeat: no-repeat;
-            background-position: right 0.75rem center;
-            padding-right: 2.5rem;
-        }
-
-        .setting-select:focus { outline: none; border-color: var(--accent-violet); }
-        .setting-select option { background: var(--bg-secondary); color: var(--text-primary); }
-
-        /* Aspect Presets */
-        .aspect-presets { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
-
-        .aspect-preset {
-            flex: 1;
-            padding: 0.5rem;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-sm);
-            color: var(--text-secondary);
-            font-size: 0.6875rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            text-align: center;
-            font-family: inherit;
-        }
-
-        .aspect-preset:hover, .aspect-preset.active {
-            background: var(--accent-violet);
-            color: white;
-            border-color: var(--accent-violet);
-        }
-
-        /* Seed Section */
-        .seed-section { display: flex; gap: 0.75rem; align-items: center; margin-top: 0.75rem; flex-wrap: wrap; }
-
-        .seed-input {
-            flex: 1;
-            min-width: 100px;
-            padding: 0.5rem 0.75rem;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-sm);
-            color: var(--text-primary);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.8125rem;
-        }
-
-        .seed-input:focus { outline: none; border-color: var(--accent-violet); }
-
-        .seed-toggle { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
-        .seed-toggle input { width: 16px; height: 16px; accent-color: var(--accent-violet); cursor: pointer; }
-        .seed-toggle label { font-size: 0.8125rem; color: var(--text-secondary); cursor: pointer; }
-
-        /* Generate Button */
-        .generate-section { margin-top: auto; padding-top: 1.5rem; }
-
-        .btn-generate {
-            width: 100%;
-            padding: 1rem 2rem;
-            background: var(--gradient-primary);
-            border: none;
-            border-radius: var(--radius-lg);
-            color: white;
-            font-family: inherit;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.75rem;
-            box-shadow: 0 4px 20px rgba(139, 92, 246, 0.4);
-        }
-
-        .btn-generate:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(139, 92, 246, 0.5); }
-        .btn-generate:disabled { opacity: 0.7; cursor: not-allowed; }
-
-        .btn-generate .spinner {
-            width: 18px; height: 18px;
-            border: 2px solid rgba(255,255,255,0.3);
-            border-top-color: white;
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-        }
-
-        @keyframes spin { to { transform: rotate(360deg); } }
-
-        /* Result */
-        .result-section { display: none; }
-        .result-section.active { display: block; animation: fadeIn 0.5s ease; }
-
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-
-        .result-card {
-            background: var(--bg-card);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-xl);
-            overflow: hidden;
-        }
-
-        .result-image-container {
-            position: relative;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: var(--bg-tertiary);
-            min-height: 700px;
-            border-radius: var(--radius-xl);
-            overflow: hidden;
-        }
-
-        .result-image { 
-            max-width: 100%;
-            max-height: 700px; 
-            width: auto;
-            height: auto;
-            display: block; 
-            cursor: zoom-in; 
-            transition: opacity 0.3s ease;
-            object-fit: contain;
-        }
-        .result-image.loading { opacity: 0.5; }
-
-        .result-loading-overlay {
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(to bottom, rgba(0, 0, 0, 0.3) 0%, transparent 30%, transparent 70%, rgba(0, 0, 0, 0.5) 100%);
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            justify-content: flex-end;
-            padding-bottom: 1.5rem;
-            gap: 0.5rem;
-        }
-
-        .result-loading-overlay.active { display: flex; }
-
-        .result-loading-spinner {
-            width: 32px;
-            height: 32px;
-            border: 3px solid rgba(255, 255, 255, 0.2);
-            border-top-color: var(--accent-violet);
-            border-radius: 50%;
-            animation: spin 1s linear infinite;
-        }
-
-        .result-loading-text {
-            color: white;
-            font-size: 0.875rem;
-            font-weight: 600;
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
-            background: rgba(0, 0, 0, 0.5);
-            padding: 0.375rem 0.75rem;
-            border-radius: var(--radius-sm);
-        }
-
-        /* Generation Queue */
-        .generation-queue {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.75rem;
-            margin-bottom: 1rem;
-        }
-
-        .generation-queue:empty { display: none; }
-
-        .queue-item {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.5rem 0.75rem;
-            background: var(--bg-card);
-            border: 1px solid var(--border-accent);
-            border-radius: var(--radius-md);
-            font-size: 0.75rem;
-            color: var(--text-secondary);
-            animation: pulse 2s ease-in-out infinite;
-        }
-
-        .queue-item-spinner {
-            width: 14px;
-            height: 14px;
-            border: 2px solid rgba(139, 92, 246, 0.3);
-            border-top-color: var(--accent-violet);
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-        }
-
-        .queue-item-progress {
-            font-family: 'JetBrains Mono', monospace;
-            color: var(--accent-violet);
-        }
-
-        .queue-item-cancel {
-            background: none;
-            border: none;
-            color: var(--text-muted);
-            cursor: pointer;
-            padding: 0.125rem;
-            font-size: 0.875rem;
-            transition: color 0.2s;
-        }
-
-        .queue-item-cancel:hover { color: #ef4444; }
-
-        .result-actions {
-            display: flex;
-            gap: 0.75rem;
-            padding: 1rem;
-            border-top: 1px solid var(--border-subtle);
-            flex-wrap: wrap;
-        }
-
-        .btn-action {
-            flex: 1;
-            min-width: 100px;
-            padding: 0.75rem 1rem;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-md);
-            color: var(--text-secondary);
-            font-family: inherit;
-            font-size: 0.8125rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.5rem;
-        }
-
-        .btn-action:hover { background: var(--bg-card); color: var(--text-primary); border-color: var(--border-accent); }
-        .btn-action.primary { background: var(--accent-violet); border-color: var(--accent-violet); color: white; }
-        .btn-action.primary:hover { background: #7c3aed; }
-
-        /* Messages */
-        .message { padding: 1rem; border-radius: var(--radius-md); margin-top: 1rem; display: none; }
-        .message.active { display: flex; align-items: flex-start; gap: 0.75rem; animation: shake 0.4s ease; }
-        .message.error { background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #fca5a5; }
-        .message.info { background: rgba(6, 182, 212, 0.1); border: 1px solid rgba(6, 182, 212, 0.3); color: #a5f3fc; }
-        .message-icon { font-size: 1.25rem; }
-        .message-text { font-size: 0.875rem; line-height: 1.5; }
-
-        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
-
-        /* Gallery */
-        .gallery-view { display: none; padding: 2rem; overflow-y: auto; }
-        .gallery-view.active { display: block; }
-        .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem; }
-
-        .gallery-item {
-            position: relative;
-            border-radius: var(--radius-lg);
-            overflow: hidden;
-            background: var(--bg-card);
-            border: 1px solid var(--border-subtle);
-            transition: all 0.3s ease;
-            cursor: pointer;
-        }
-
-        .gallery-item:hover { border-color: var(--accent-violet); transform: translateY(-4px); box-shadow: var(--shadow-glow); }
-        .gallery-item img { width: 100%; aspect-ratio: 1; object-fit: cover; }
-        .gallery-item-info { padding: 1rem; }
-
-        .gallery-item-prompt {
-            font-size: 0.8125rem;
-            color: var(--text-secondary);
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-            line-height: 1.4;
-        }
-
-        .gallery-item-meta { display: flex; gap: 0.75rem; margin-top: 0.5rem; font-size: 0.6875rem; color: var(--text-muted); }
-        .gallery-item-meta span { display: flex; align-items: center; gap: 0.25rem; }
-
-        /* Lightbox */
-        .lightbox {
-            position: fixed;
-            inset: 0;
-            background: rgba(0, 0, 0, 0.97);
-            backdrop-filter: blur(30px);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            z-index: 2000;
-            padding: 3rem;
-            flex-direction: column;
-        }
-
-        .lightbox.active { display: flex; animation: fadeIn 0.3s ease; }
-        
-        .lightbox-content { 
-            position: relative; 
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 2rem;
-            max-width: 95vw;
-            max-height: 95vh;
-        }
-        
-        .lightbox-image { 
-            max-width: 90vw; 
-            max-height: 75vh; 
-            border-radius: var(--radius-xl); 
-            box-shadow: 0 25px 80px rgba(0, 0, 0, 0.8);
-            border: 2px solid rgba(139, 92, 246, 0.2);
-        }
-
-        .lightbox-header {
-            position: fixed;
-            top: 2rem;
-            right: 2rem;
-            display: flex;
-            gap: 1rem;
-            z-index: 2001;
-        }
-
-        .lightbox-close {
-            width: 44px; 
-            height: 44px;
-            background: rgba(18, 18, 26, 0.95);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-md);
-            color: var(--text-primary);
-            font-size: 1.25rem;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            backdrop-filter: blur(10px);
-            pointer-events: auto;
-        }
-
-        .lightbox-close:hover { 
-            background: var(--accent-violet); 
-            border-color: var(--accent-violet);
-            transform: scale(1.05);
-        }
-
-        .lightbox-actions {
-            display: flex;
-            gap: 1rem;
-            padding: 1.25rem 2rem;
-            background: rgba(18, 18, 26, 0.95);
-            backdrop-filter: blur(20px);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-xl);
-            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-        }
-
-        .lightbox-btn {
-            padding: 0.875rem 2rem;
-            background: var(--bg-tertiary);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-lg);
-            color: var(--text-primary);
-            font-family: inherit;
-            font-size: 0.9375rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            min-width: 140px;
-            justify-content: center;
-        }
-
-        .lightbox-btn:hover {
-            background: var(--accent-violet);
-            border-color: var(--accent-violet);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(139, 92, 246, 0.4);
-        }
-
-        .lightbox-btn svg {
-            width: 18px;
-            height: 18px;
-            stroke-width: 2;
-        }
-
-        /* Modal */
-        .modal-overlay {
-            position: fixed;
-            inset: 0;
-            background: rgba(0, 0, 0, 0.8);
-            backdrop-filter: blur(8px);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            z-index: 1500;
-        }
-
-        .modal-overlay.active { display: flex; animation: fadeIn 0.2s ease; }
-
-        .modal {
-            background: var(--bg-secondary);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-xl);
-            padding: 2rem;
-            max-width: 400px;
-            width: 90%;
-            text-align: center;
-        }
-
-        .modal-icon { font-size: 3rem; margin-bottom: 1rem; }
-        .modal-title { font-size: 1.25rem; font-weight: 600; margin-bottom: 0.5rem; }
-        .modal-message { color: var(--text-secondary); font-size: 0.9375rem; margin-bottom: 1.5rem; }
-        .modal-buttons { display: flex; gap: 0.75rem; }
-
-        .modal-btn {
-            flex: 1;
-            padding: 0.75rem 1.5rem;
-            border-radius: var(--radius-md);
-            font-family: inherit;
-            font-size: 0.9375rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .modal-btn.cancel { background: var(--bg-tertiary); border: 1px solid var(--border-subtle); color: var(--text-primary); }
-        .modal-btn.cancel:hover { background: var(--bg-card); }
-        .modal-btn.confirm { background: #ef4444; border: none; color: white; }
-        .modal-btn.confirm:hover { background: #dc2626; }
-
-        /* Responsive */
-        @media (max-width: 768px) {
-            .app-container { flex-direction: column; }
-            .sidebar { width: 100%; height: auto; max-height: 35vh; border-right: none; border-bottom: 1px solid var(--border-subtle); }
-            .generator-panel { flex-direction: column; padding: 1.5rem; }
-            .generator-left { flex: 1; padding-right: 0; overflow-y: visible; }
-            .generator-right { flex: 1; position: relative; }
-            .settings-grid { grid-template-columns: 1fr; }
-            .setting-card.wide { grid-column: span 1 !important; }
-            .setting-card.span-2 { grid-column: span 1 !important; }
-        }
-
-        /* Scrollbar */
-        ::-webkit-scrollbar { width: 8px; height: 8px; }
-        ::-webkit-scrollbar-track { background: var(--bg-secondary); }
-        ::-webkit-scrollbar-thumb { background: var(--bg-tertiary); border-radius: 4px; }
-        ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OllamaForge</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg style='mix-blend-mode:multiply'%3E%3Ccircle cx='16' cy='11' r='10' fill='%23009edb'/%3E%3C/g%3E%3Ccircle style='mix-blend-mode:multiply' cx='11' cy='20' r='10' fill='%23e40078'/%3E%3Ccircle style='mix-blend-mode:multiply' cx='21' cy='20' r='10' fill='%23ffdd00'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/archivo-800.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Archivo; src: url(fonts/archivo-800.woff2) format('woff2'); font-weight: 800; }
+@font-face { font-family: Archivo; src: url(fonts/archivo-600.woff2) format('woff2'); font-weight: 600; }
+:root {
+  --paper: #f7f4ec; --sheet: #fffdf8; --ink: #18161c;
+  --cyan: #009edb; --magenta: #e40078; --yellow: #ffdd00;
+  --soft: #6a655f; --line: #18161c; --side: clamp(20px, 4vw, 56px);
+}
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--paper); color: var(--ink); font: 600 16px/1.35 Archivo, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+body { min-width: 320px; }
+button, input, select, textarea { font: inherit; color: inherit; border-radius: 0; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+/* Lettering printed in three inks that don't quite line up */
+.inks { position: relative; display: block; isolation: isolate; font-weight: 800; letter-spacing: -.035em; line-height: 1; }
+.inks > span { display: block; mix-blend-mode: multiply; transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.inks > span + span { position: absolute; inset: 0; }
+.inks > span:nth-child(1) { color: var(--yellow); transform: translate(var(--y, .036em, .05em)); }
+.inks > span:nth-child(2) { color: var(--magenta); transform: translate(var(--m, -.03em, .018em)); }
+.inks > span:nth-child(3) { color: var(--cyan); transform: translate(var(--c, 0, -.018em)); }
+.straight .inks > span, .straight.inks > span { transform: none; }
+
+.press { display: grid; grid-template-columns: clamp(380px, 36.2vw, 520px) minmax(0, 1fr); gap: 0 clamp(32px, 4.5vw, 64px); padding: 40px var(--side) 34px; max-width: 1720px; margin: auto; height: clamp(690px, 100svh, 1040px); }
+.job { display: flex; flex-direction: column; min-width: 0; }
+.logo { font-size: 34px; width: max-content; }
+
+/* The words */
+.words { position: relative; flex: 1 1 0; min-height: 130px; margin: 28px 0 14px; isolation: isolate; }
+.words > * { position: absolute; inset: 0; font-weight: 800; font-size: var(--size, 60px); line-height: 1.02; letter-spacing: -.035em; white-space: pre-wrap; overflow-wrap: break-word; }
+.words > div { overflow: hidden; margin: -.08em; padding: .08em; pointer-events: none; }
+.words > div { mix-blend-mode: multiply; transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.words > .y { color: var(--yellow); transform: translate(.03em, .045em); }
+.words > .m { color: var(--magenta); transform: translate(-.026em, .018em); }
+.words > .c { color: var(--cyan); transform: translate(0, -.016em); }
+.words.straight > div { transform: none; }
+.words.empty > div { opacity: .3; }
+.words textarea { width: 100%; height: 100%; border: 0; padding: 0; resize: none; background: none; color: transparent; caret-color: var(--ink); outline: none; overflow: hidden; scrollbar-width: thin; }
+.words.long textarea { overflow-y: auto; }
+.words textarea::selection { background: #009edb40; }
+.words:focus-within::after { content: ""; position: absolute; left: -16px; top: 4px; bottom: 4px; width: 4px; background: var(--ink); }
+
+.add { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 14px; }
+.add button { min-height: 28px; border-bottom: 2px solid transparent; }
+.add button::before { content: "+ "; color: var(--magenta); }
+.add button:hover { border-color: var(--ink); }
+.add button[aria-pressed=true]::before { content: "− "; }
+.add button[aria-pressed=true] { border-color: var(--ink); }
+
+.field { display: block; min-width: 0; }
+.field > span { display: flex; justify-content: space-between; align-items: baseline; color: var(--soft); font-size: 15px; height: 22px; }
+.field output { font: 800 20px/1 Archivo; letter-spacing: -.02em; color: var(--ink); }
+.field input:not([type=range]), .field select { width: 100%; height: 38px; border: 0; border-bottom: 2px solid var(--line); background: none; padding: 0; font-weight: 600; font-size: 18px; outline-offset: 2px; }
+.field select { appearance: none; padding-right: 22px; text-overflow: ellipsis; background: linear-gradient(45deg, transparent 50%, var(--ink) 50%) right 7px top 17px / 7px 7px no-repeat, linear-gradient(-45deg, transparent 50%, var(--ink) 50%) right 0 top 17px / 7px 7px no-repeat; }
+.field input::placeholder { color: var(--soft); opacity: 1; }
+.field input[type=number] { appearance: textfield; }
+.field input::-webkit-inner-spin-button { display: none; }
+.field:has(> :disabled) { opacity: .4; }
+.set { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 32px; margin: 12px 0 24px; }
+.set > * { height: 62px; }
+.shapes { display: flex; align-items: flex-end; justify-content: space-between; height: 62px; }
+.shapes button { height: 52px; min-width: 34px; display: grid; place-items: center; }
+.shapes i { display: block; font-size: 36px; border: 2px solid var(--ink); background: var(--sheet); transition: box-shadow .2s; }
+.shapes button:hover i { box-shadow: -2px 2px 0 var(--magenta), 3px 4px 0 var(--yellow); }
+.shapes [aria-pressed=true] i { background: var(--ink); box-shadow: 0 -3px 0 var(--cyan), -3px 2px 0 var(--magenta), 3px 4px 0 var(--yellow); }
+.sizes { display: flex; align-items: flex-end; gap: 10px; }
+.sizes .field { flex: 1; }
+.sizes b { font-weight: 600; padding-bottom: 8px; }
+
+/* Sliders: a row of printed dots, small to big */
+input[type=range] { appearance: none; display: block; width: 100%; height: 38px; margin: 0; background: var(--dots) left center / auto 22px no-repeat; cursor: pointer; }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 10px; height: 34px; background: var(--ink); border: 0; box-shadow: 0 0 0 3px var(--paper); }
+input[type=range]::-moz-range-thumb { width: 10px; height: 34px; background: var(--ink); border: 0; border-radius: 0; box-shadow: 0 0 0 3px var(--paper); }
+
+/* The big button: three inks make black */
+.go { position: relative; height: 84px; flex: none; isolation: isolate; width: 100%; }
+.go i { position: absolute; inset: 0; mix-blend-mode: multiply; transition: transform .3s cubic-bezier(.3, 1.6, .5, 1); }
+.go i:nth-child(1) { background: var(--yellow); transform: translate(6px, 5px); }
+.go i:nth-child(2) { background: var(--magenta); transform: translate(-4px, 3px); }
+.go i:nth-child(3) { background: var(--cyan); transform: translate(0, -4px); }
+.go b { position: relative; display: block; font: 800 34px/84px Archivo; letter-spacing: -.03em; color: #fff; }
+@media (hover: hover) {
+  .go:hover i:nth-child(1) { transform: translate(10px, 8px); }
+  .go:hover i:nth-child(2) { transform: translate(-8px, 5px); }
+  .go:hover i:nth-child(3) { transform: translate(1px, -8px); }
+}
+.go:active i:nth-child(n) { transform: none; }
+
+/* The sheet on the press */
+.sheet { min-width: 0; display: flex; flex-direction: column; }
+.bed { flex: 1; min-height: 300px; position: relative; }
+.stock { position: absolute; background: var(--sheet); }
+.stock canvas { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); display: block; }
+.stock.full canvas { cursor: zoom-in; }
+.stock svg { position: absolute; width: 26px; height: 26px; fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.stock svg:nth-of-type(1) { right: -36px; top: -34px; }
+.stock svg:nth-of-type(2) { right: -36px; bottom: -34px; }
+.under { display: flex; align-items: center; gap: 18px; height: 60px; margin-top: 10px; }
+.under.tight { flex-wrap: wrap; height: 84px; gap: 0 16px; align-content: center; }
+.under.tight .acts { width: 100%; }
+.under.tight .say { -webkit-line-clamp: 1; }
+.bar { display: flex; flex: none; }
+.bar i { width: 18px; height: 18px; border: 2px solid var(--ink); margin-right: -2px; background: linear-gradient(var(--k), var(--k)) bottom / 100% var(--f, 0%) no-repeat var(--sheet); }
+.say { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.say.bad { color: #b8005f; }
+.acts { display: flex; gap: 20px; flex: none; }
+.acts button, .plain { min-height: 32px; border-bottom: 2px solid var(--ink); }
+.acts button:hover, .plain:hover { border-color: var(--magenta); color: #b8005f; }
+
+/* All the prints */
+.prints { padding: 40px var(--side) 80px; max-width: 1720px; margin: auto; }
+.prints header { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 26px; }
+.prints h2 { font-size: clamp(38px, 5vw, 60px); }
+.rack { display: flex; flex-wrap: wrap; gap: 22px; }
+.rack::after { content: ""; flex: 1000 0 0; }
+.print { position: relative; flex: var(--r) 0 calc(var(--r) * 230px); max-width: calc(var(--r) * 330px); aspect-ratio: var(--r); background: var(--sheet); transition: box-shadow .25s cubic-bezier(.3, 1.6, .5, 1); }
+.print img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.print:hover, .print:focus-visible { box-shadow: 0 -5px 0 var(--cyan), -5px 4px 0 var(--magenta), 7px 7px 0 var(--yellow); }
+.print.wait { border: 2px solid var(--ink); padding: 14px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: none; }
+.print.wait p { font: 800 20px/1.1 Archivo; letter-spacing: -.02em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; }
+.none { font-size: 20px; color: var(--soft); max-width: 30em; }
+
+dialog { border: 0; padding: 0; background: var(--paper); color: inherit; }
+dialog::backdrop { background: #18161cb8; }
+.look { width: 100vw; height: 100dvh; max-width: none; max-height: none; }
+.look > div { display: grid; grid-template-columns: minmax(0, 1fr) 360px; height: 100%; }
+.look figure { min-width: 0; min-height: 0; padding: 40px; display: grid; place-items: center; }
+.look figure img { width: 100%; height: calc(100dvh - 80px); object-fit: contain; display: block; }
+.look aside { padding: 40px 40px 40px 0; display: flex; flex-direction: column; min-height: 0; }
+.look h3 { font: 800 26px/1.12 Archivo; letter-spacing: -.025em; overflow: auto; margin: 26px 0; overflow-wrap: break-word; }
+.look dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; margin-bottom: 26px; }
+.look dt { color: var(--soft); }
+.look dd { text-align: right; overflow-wrap: anywhere; }
+.look .acts { flex-wrap: wrap; gap: 12px 22px; margin-top: auto; padding-top: 20px; }
+.look .top { display: flex; justify-content: space-between; }
+.ask { margin: auto; padding: 32px; width: min(420px, calc(100vw - 40px)); }
+.ask h3 { font: 800 30px/1.05 Archivo; letter-spacing: -.03em; }
+.ask p { margin: 10px 0 26px; }
+.ask div { display: flex; gap: 24px; }
+
+@media (max-height: 850px) and (min-width: 961px) {
+  .press { padding-top: 26px; padding-bottom: 26px; }
+  .words { margin: 18px 0 10px; }
+  .add { margin-bottom: 8px; }
+  .set { gap: 6px 32px; margin: 8px 0 18px; }
+  .go { height: 66px; }
+  .go b { font-size: 28px; line-height: 66px; }
+}
+@media (max-width: 1160px) and (min-width: 961px) {
+  .shapes button { min-width: 0; }
+  .shapes i { font-size: 28px; }
+}
+@media (max-width: 960px) {
+  .press { display: flex; flex-direction: column; padding-top: 24px; padding-bottom: 0; height: auto; }
+  .words { flex: none; height: 240px; margin-top: 22px; }
+  .sheet { margin-top: 40px; }
+  .bed { flex: none; min-height: 0; }
+  .stock svg { display: none; }
+  .under, .under.tight { flex-wrap: wrap; height: auto; min-height: 60px; gap: 10px 16px; margin-top: 16px; }
+  .under .acts { width: 100%; min-height: 34px; }
+  .under.tight .say { -webkit-line-clamp: 3; }
+  .prints { padding-top: 40px; }
+  .rack { gap: 14px; }
+  .print { flex-basis: calc(var(--r) * 150px); }
+  .look > div { display: block; overflow: auto; }
+  .look figure { padding: 20px 20px 0; }
+  .look figure img { height: auto; max-height: 70dvh; }
+  .look aside { padding: 20px; }
+}
+@media (max-width: 520px) {
+  .add { gap: 6px 12px; font-size: 14px; }
+  .set { gap: 14px 20px; }
+  .shape { grid-column: 1 / -1; }
+  .shapes { justify-content: flex-start; gap: 16px; }
+  .go, .go b { height: 72px; line-height: 72px; }
+  .go b { font-size: 28px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
 </head>
-
 <body>
-    <div class="bg-grid"></div>
-    <div class="bg-gradient-orbs">
-        <div class="orb orb-1"></div>
-        <div class="orb orb-2"></div>
-        <div class="orb orb-3"></div>
+<main class="press">
+  <form class="job" id="job">
+    <h1 class="logo inks" aria-label="OllamaForge"><span aria-hidden="true">OllamaForge</span><span aria-hidden="true">OllamaForge</span><span aria-hidden="true">OllamaForge</span></h1>
+
+    <div class="words empty" id="words">
+      <div class="y" aria-hidden="true"></div><div class="m" aria-hidden="true"></div><div class="c" aria-hidden="true"></div>
+      <textarea id="prompt" aria-label="What do you want to see?" spellcheck="false" autofocus></textarea>
     </div>
-
-    <div class="app-container">
-        <!-- Sidebar -->
-        <aside class="sidebar">
-            <div class="sidebar-header">
-                <div class="logo">
-                    <div class="logo-icon">
-                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z"/>
-                            <path d="M17 4a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2"/>
-                            <path d="M19 11h2m-1 -1v2"/>
-                        </svg>
-                    </div>
-                    <span class="logo-text">OllamaForge</span>
-                    <span class="logo-badge">Local</span>
-                </div>
-                <div class="sidebar-actions">
-                    <button class="btn-sidebar" id="refreshHistoryBtn">↻ Refresh</button>
-                    <button class="btn-sidebar danger" id="deleteAllBtn">🗑 Clear</button>
-                </div>
-            </div>
-            <div class="sidebar-content">
-                <div class="history-section-title">Recent Generations</div>
-                <div class="history-grid" id="historyList"></div>
-            </div>
-        </aside>
-
-        <!-- Main Content -->
-        <main class="main-content">
-            <header class="main-header">
-                <div class="view-tabs">
-                    <button class="view-tab active" data-view="generator">Generator</button>
-                    <button class="view-tab" data-view="gallery">Gallery</button>
-                </div>
-                <div class="header-actions">
-                    <span class="keyboard-hint">Ctrl+Enter to generate</span>
-                </div>
-            </header>
-
-            <!-- Generator View -->
-            <div class="generator-area" id="generatorView">
-                <div class="generator-panel">
-                    <!-- Left Side: Controls & Settings -->
-                    <div class="generator-left">
-                        <!-- Active Generations Queue -->
-                        <div class="generation-queue" id="generationQueue"></div>
-
-                        <form id="imageForm">
-                            <!-- Backend Status -->
-                            <div class="backend-status" id="backendStatus">
-                                <!-- Populated by JS -->
-                            </div>
-
-                        <!-- Prompt -->
-                        <div class="prompt-container">
-                            <div class="prompt-header">
-                                <span class="prompt-label">
-                                    <span class="prompt-label-icon">✨</span>
-                                    Describe your image
-                                </span>
-                                <div class="prompt-suggestions">
-                                    <button type="button" class="prompt-suggestion" data-prompt="cinematic">Cinematic</button>
-                                    <button type="button" class="prompt-suggestion" data-prompt="portrait">Portrait</button>
-                                    <button type="button" class="prompt-suggestion" data-prompt="landscape">Landscape</button>
-                                    <button type="button" class="prompt-suggestion" data-prompt="anime">Anime</button>
-                                </div>
-                            </div>
-                            <textarea id="promptInput" class="prompt-textarea" 
-                                placeholder="A cyberpunk cityscape at sunset, neon lights reflecting off rain-slicked streets..."
-                                required></textarea>
-                            <div class="prompt-footer">
-                                <span class="char-count"><span id="charCount">0</span> chars</span>
-                                <button type="button" class="btn-sidebar" id="clearPromptBtn" style="flex:none;padding:0.375rem 0.75rem;">Clear</button>
-                            </div>
-                        </div>
-
-                        <!-- Negative Prompt (SD WebUI only) -->
-                        <div class="negative-prompt-container" id="negativePromptContainer">
-                            <div class="negative-prompt-header" id="negativePromptHeader">
-                                <span class="negative-prompt-label">
-                                    <span>🚫</span>
-                                    Negative Prompt
-                                </span>
-                                <span class="negative-prompt-toggle" id="negativePromptToggle">▼</span>
-                            </div>
-                            <div class="negative-prompt-content" id="negativePromptContent">
-                                <textarea id="negativePromptInput" class="negative-prompt-textarea"
-                                    placeholder="ugly, blurry, low quality, deformed, watermark..."></textarea>
-                            </div>
-                        </div>
-
-                        <!-- Settings -->
-                        <div class="settings-grid">
-                            <!-- Model -->
-                            <div class="setting-card">
-                                <div class="setting-header">
-                                    <span class="setting-label">Model</span>
-                                </div>
-                                <select id="modelSelect" class="setting-select">
-                                    <option value="">Checking backends...</option>
-                                </select>
-                            </div>
-
-                            <!-- Sampler (SD WebUI) -->
-                            <div class="setting-card" id="samplerCard">
-                                <div class="setting-header">
-                                    <span class="setting-label">Sampler</span>
-                                </div>
-                                <select id="samplerSelect" class="setting-select">
-                                    <option value="Euler a">Euler a</option>
-                                </select>
-                            </div>
-
-                            <!-- Steps -->
-                            <div class="setting-card">
-                                <div class="setting-header">
-                                    <span class="setting-label">Steps</span>
-                                    <span class="setting-value" id="stepsValue">20</span>
-                                </div>
-                                <input type="range" id="stepsSlider" class="setting-slider" min="1" max="50" value="20">
-                            </div>
-
-                            <!-- CFG Scale -->
-                            <div class="setting-card" id="cfgCard">
-                                <div class="setting-header">
-                                    <span class="setting-label">CFG Scale</span>
-                                    <span class="setting-value" id="cfgValue">7</span>
-                                </div>
-                                <input type="range" id="cfgSlider" class="setting-slider" min="1" max="20" step="0.5" value="7">
-                            </div>
-
-                            <!-- Dimensions -->
-                            <div class="setting-card span-2" style="grid-column: span 2;">
-                                <div class="setting-header">
-                                    <span class="setting-label">Dimensions</span>
-                                    <span class="setting-value"><span id="widthValue">512</span> × <span id="heightValue">512</span></span>
-                                </div>
-                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:0.5rem;">
-                                    <input type="range" id="widthSlider" class="setting-slider" min="256" max="1536" step="64" value="512">
-                                    <input type="range" id="heightSlider" class="setting-slider" min="256" max="1536" step="64" value="512">
-                                </div>
-                                <div class="aspect-presets">
-                                    <button type="button" class="aspect-preset active" data-width="512" data-height="512">1:1</button>
-                                    <button type="button" class="aspect-preset" data-width="768" data-height="512">3:2</button>
-                                    <button type="button" class="aspect-preset" data-width="768" data-height="432">16:9</button>
-                                    <button type="button" class="aspect-preset" data-width="512" data-height="768">2:3</button>
-                                    <button type="button" class="aspect-preset" data-width="432" data-height="768">9:16</button>
-                                </div>
-                            </div>
-
-                            <!-- Seed -->
-                            <div class="setting-card">
-                                <div class="setting-header">
-                                    <span class="setting-label">Seed</span>
-                                    <span class="setting-value" id="seedValueDisplay">-1</span>
-                                </div>
-                                <input type="number" id="seedInput" class="seed-input" min="-1" max="999999999999" value="-1" style="width:100%;margin-bottom:0.5rem;">
-                                <div style="display:flex;gap:0.5rem;align-items:center;">
-                                    <div class="seed-toggle">
-                                        <input type="checkbox" id="randomSeedCheckbox" checked>
-                                        <label for="randomSeedCheckbox">Random</label>
-                                    </div>
-                                    <button type="button" class="btn-sidebar" id="randomizeSeedBtn" style="flex:none;padding:0.375rem 0.5rem;">🎲</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Generate -->
-                        <div class="generate-section">
-                            <button type="submit" id="generateBtn" class="btn-generate">
-                                <span>⚡</span> Generate Image
-                            </button>
-
-                            <div class="message error" id="errorMessage">
-                                <span class="message-icon">⚠️</span>
-                                <span class="message-text" id="errorText"></span>
-                            </div>
-
-                            <div class="message info" id="infoMessage">
-                                <span class="message-icon">ℹ️</span>
-                                <span class="message-text" id="infoText"></span>
-                            </div>
-                        </div>
-                    </form>
-                    </div>
-                    <!-- End Left Side -->
-
-                    <!-- Right Side: Generated Image -->
-                    <div class="generator-right">
-                        <div class="result-section active" id="resultSection">
-                            <div class="result-card">
-                                <div class="result-image-container">
-                                    <img id="resultImage" class="result-image" alt="Generated image">
-                                    <div class="result-loading-overlay" id="resultLoadingOverlay">
-                                        <div class="result-loading-spinner"></div>
-                                        <div class="result-loading-text" id="resultLoadingText">Waiting to generate...</div>
-                                    </div>
-                                </div>
-                                <div class="result-actions">
-                                    <button type="button" class="btn-action" id="downloadBtn">⬇ Download</button>
-                                    <button type="button" class="btn-action" id="copyBtn">📋 Copy</button>
-                                    <button type="button" class="btn-action" id="fullscreenBtn">⛶ Fullscreen</button>
-                                    <button type="button" class="btn-action primary" id="regenerateBtn">↻ Regenerate</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- End Right Side -->
-                </div>
-            </div>
-
-            <!-- Gallery View -->
-            <div class="gallery-view" id="galleryView">
-                <div class="gallery-grid" id="galleryGrid"></div>
-            </div>
-        </main>
+    <div class="add" id="add" role="group" aria-label="Add a style">
+      <button type="button" data-add=", cinematic lighting, dramatic atmosphere, volumetric fog, 8k, film grain">Cinematic</button>
+      <button type="button" data-add=", professional portrait, studio lighting, sharp focus, bokeh background">Portrait</button>
+      <button type="button" data-add=", epic landscape, golden hour, dramatic clouds, wide angle, highly detailed">Landscape</button>
+      <button type="button" data-add=", anime style, vibrant colors, detailed illustration">Anime</button>
     </div>
+    <label class="field"><span>Leave out</span><input id="negative" type="text" placeholder="blurry, extra fingers, text" autocomplete="off"></label>
 
-    <!-- Lightbox -->
-    <div class="lightbox" id="lightbox">
-        <div class="lightbox-header">
-            <button class="lightbox-close" id="lightboxClose">✕</button>
-        </div>
-        <div class="lightbox-content">
-            <img id="lightboxImage" class="lightbox-image" alt="Full size image">
-            <div class="lightbox-actions">
-                <button class="lightbox-btn" id="lightboxDownload">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-                    </svg>
-                    Download
-                </button>
-                <button class="lightbox-btn" id="lightboxCopy">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75" />
-                    </svg>
-                    Copy Image
-                </button>
-            </div>
-        </div>
+    <div class="set">
+      <div class="shapes shape" id="shapes" role="group" aria-label="Shape"></div>
+      <div class="sizes shape">
+        <label class="field"><span>Width</span><input id="width" type="number" min="256" max="1536" step="8" value="512"></label><b>×</b>
+        <label class="field"><span>Height</span><input id="height" type="number" min="256" max="1536" step="8" value="512"></label>
+      </div>
+      <label class="field" title="More steps take longer and add detail"><span>Steps<output id="stepsOut">20</output></span><input id="steps" type="range" min="1" max="50" value="20"></label>
+      <label class="field" title="How closely the picture follows your words"><span>Guidance<output id="cfgOut">7</output></span><input id="cfg" type="range" min="1" max="20" step="0.5" value="7"></label>
+      <label class="field"><span>Model</span><select id="model"></select></label>
+      <label class="field" title="The same seed and words make the same picture"><span>Seed</span><input id="seed" type="text" inputmode="numeric" placeholder="Random" autocomplete="off"></label>
+      <label class="field"><span>Made by</span><select id="backend"></select></label>
+      <label class="field"><span>Sampler</span><select id="sampler" disabled><option value="">Automatic</option></select></label>
     </div>
+    <button class="go" id="go"><i></i><i></i><i></i><b>Print it</b></button>
+  </form>
 
-    <!-- Modal -->
-    <div class="modal-overlay" id="confirmModal">
-        <div class="modal">
-            <div class="modal-icon">🗑️</div>
-            <div class="modal-title" id="modalTitle">Delete All History</div>
-            <div class="modal-message" id="modalMessage">This action cannot be undone.</div>
-            <div class="modal-buttons">
-                <button class="modal-btn cancel" id="modalCancel">Cancel</button>
-                <button class="modal-btn confirm" id="modalConfirm">Delete</button>
-            </div>
-        </div>
+  <section class="sheet" aria-label="Your picture">
+    <div class="bed" id="bed"><div class="stock" id="stock"><canvas id="canvas" role="img" aria-label="Test print"></canvas>
+      <svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="7"/><path d="M13 0v26M0 13h26"/></svg>
+      <svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="7"/><path d="M13 0v26M0 13h26"/></svg></div></div>
+    <div class="under">
+      <div class="bar" id="bar" aria-hidden="true"><i style="--k:var(--yellow)"></i><i style="--k:var(--magenta)"></i><i style="--k:var(--cyan)"></i><i style="--k:var(--ink)"></i></div>
+      <p class="say" id="say" role="status"></p>
+      <div class="acts" id="doneActs" hidden><button type="button" id="save">Download</button><button type="button" id="copy">Copy</button><button type="button" id="open">Full screen</button></div>
+      <div class="acts" id="busyActs" hidden><button type="button" id="stop">Stop</button></div>
     </div>
+  </section>
+</main>
 
-    <script>
-        // ========== State ==========
-        let currentBackend = 'auto';
-        let currentImageBase64 = null;
-        let historyCache = [];
-        const historyDetailCache = new Map();
-        let generationQueue = [];
-        let generationIdCounter = 0;
+<section class="prints">
+  <header><h2 class="inks" aria-label="Your prints"><span aria-hidden="true">Your prints</span><span aria-hidden="true">Your prints</span><span aria-hidden="true">Your prints</span></h2><button type="button" class="plain" id="clear" hidden>Delete all</button></header>
+  <p class="none" id="none" hidden>Every picture you make is kept here, on this computer.</p>
+  <div class="rack" id="rack"></div>
+</section>
 
-        // ========== Elements ==========
-        const form = document.getElementById('imageForm');
-        const promptInput = document.getElementById('promptInput');
-        const negativePromptInput = document.getElementById('negativePromptInput');
-        const charCount = document.getElementById('charCount');
-        const modelSelect = document.getElementById('modelSelect');
-        const samplerSelect = document.getElementById('samplerSelect');
-        const stepsSlider = document.getElementById('stepsSlider');
-        const stepsValue = document.getElementById('stepsValue');
-        const cfgSlider = document.getElementById('cfgSlider');
-        const cfgValue = document.getElementById('cfgValue');
-        const widthSlider = document.getElementById('widthSlider');
-        const heightSlider = document.getElementById('heightSlider');
-        const widthValue = document.getElementById('widthValue');
-        const heightValue = document.getElementById('heightValue');
-        const seedInput = document.getElementById('seedInput');
-        const seedValueDisplay = document.getElementById('seedValueDisplay');
-        const randomSeedCheckbox = document.getElementById('randomSeedCheckbox');
-        const generateBtn = document.getElementById('generateBtn');
-        const resultSection = document.getElementById('resultSection');
-        const resultImage = document.getElementById('resultImage');
-        const resultLoadingOverlay = document.getElementById('resultLoadingOverlay');
-        const resultLoadingText = document.getElementById('resultLoadingText');
-        const errorMessage = document.getElementById('errorMessage');
-        const errorText = document.getElementById('errorText');
-        const infoMessage = document.getElementById('infoMessage');
-        const infoText = document.getElementById('infoText');
-        const historyList = document.getElementById('historyList');
-        const lightbox = document.getElementById('lightbox');
-        const lightboxImage = document.getElementById('lightboxImage');
-        const confirmModal = document.getElementById('confirmModal');
-        const galleryGrid = document.getElementById('galleryGrid');
-        const backendStatus = document.getElementById('backendStatus');
-        const generationQueueEl = document.getElementById('generationQueue');
+<dialog class="look" id="look" aria-label="Picture"><div>
+  <figure><img id="lookImg" alt=""></figure>
+  <aside><div class="top"><button type="button" class="plain" id="lookBack">Back</button><span><button type="button" class="plain" id="lookPrev">Newer</button> &nbsp; <button type="button" class="plain" id="lookNext">Older</button></span></div>
+    <h3 id="lookWords"></h3><dl id="lookSet"></dl>
+    <div class="acts"><button type="button" id="lookUse">Use these settings</button><button type="button" id="lookSave">Download</button><button type="button" id="lookCopy">Copy</button><button type="button" id="lookDelete">Delete</button></div></aside>
+</div></dialog>
+<dialog class="ask" id="ask"><h3>Delete every print?</h3><p id="askText"></p><div><button type="button" class="plain" id="askYes">Delete all</button><button type="button" class="plain" id="askNo" autofocus>Keep them</button></div></dialog>
 
-        // ========== Prompt Suggestions ==========
-        const promptSuggestions = {
-            cinematic: ', cinematic lighting, dramatic atmosphere, volumetric fog, 8k, film grain',
-            portrait: ', professional portrait, studio lighting, sharp focus, bokeh background',
-            landscape: ', epic landscape, golden hour, dramatic clouds, wide angle, highly detailed',
-            anime: ', anime style, vibrant colors, detailed illustration, studio ghibli inspired'
-        };
+<script type="module">
+import { Press } from './print.js';
+const $ = id => document.getElementById(id);
+const words = $('words'), promptBox = $('prompt'), layers = [...words.querySelectorAll('div')];
+const press = new Press($('canvas'));
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const picture = async src => { const i = new Image(); i.src = src; await i.decode(); return i; };
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-        // ========== Utilities ==========
-        function showError(msg) { errorText.textContent = msg; errorMessage.classList.add('active'); infoMessage.classList.remove('active'); }
-        function showInfo(msg) { infoText.textContent = msg; infoMessage.classList.add('active'); }
-        function hideMessages() { errorMessage.classList.remove('active'); infoMessage.classList.remove('active'); }
-        function getPromptText(settings) { return settings?.prompt?.trim() || ''; }
+let prints = [];         // everything in the history, newest first
+let jobs = [];           // on the press and waiting
+let shown = null;        // the finished picture on the sheet: { id, src, settings }
+let ratio = 1;
 
-        // ========== Backend Detection ==========
-        async function checkBackends() {
-            try {
-                const response = await fetch('/backends');
-                const backends = await response.json();
-                
-                backendStatus.innerHTML = '';
-                let anyAvailable = false;
-                
-                for (const [id, info] of Object.entries(backends)) {
-                    const badge = document.createElement('div');
-                    badge.className = `backend-badge ${info.available ? '' : 'unavailable'} ${currentBackend === id ? 'active' : ''}`;
-                    badge.innerHTML = `
-                        <span class="backend-dot ${info.available ? 'online' : ''}"></span>
-                        <span>${info.name}</span>
-                    `;
-                    
-                    if (info.available) {
-                        anyAvailable = true;
-                        badge.onclick = () => selectBackend(id);
-                        if (currentBackend === 'auto') currentBackend = id;
-                    }
-                    
-                    backendStatus.appendChild(badge);
-                }
-                
-                // Show/hide SD-specific options (native and SD WebUI support these)
-                const supportsAdvanced = currentBackend === 'sd-webui' || currentBackend === 'native';
-                document.getElementById('samplerCard').style.display = currentBackend === 'sd-webui' ? 'block' : 'none';
-                document.getElementById('cfgCard').style.display = supportsAdvanced ? 'block' : 'none';
-                document.getElementById('negativePromptContainer').style.display = supportsAdvanced ? 'block' : 'none';
-                
-                return anyAvailable;
-            } catch (e) {
-                console.error('Backend check failed:', e);
-                return false;
-            }
+// ---------- The words ----------
+function fit() {
+  const text = promptBox.value || 'What do you want to see?';
+  for (const l of layers) l.textContent = text + '\n';
+  words.classList.toggle('empty', !promptBox.value);
+  const room = words.clientHeight, probe = layers[0], most = innerWidth < 520 ? 44 : 60;
+  let low = 20, high = most;
+  const fits = s => { words.style.setProperty('--size', s + 'px'); probe.textContent = text; return probe.scrollHeight - s * .16 <= room + 1; };
+  if (!fits(high)) { while (high - low > 1) { const mid = (low + high) >> 1; fits(mid) ? low = mid : high = mid; } fits(low); }
+  const long = probe.scrollHeight - parseFloat(words.style.getPropertyValue('--size')) * .16 > room + 1;
+  words.classList.toggle('long', long);
+  for (const l of layers) l.textContent = text + '\n';
+  scrollWords();
+  for (const b of $('add').children) b.ariaPressed = promptBox.value.includes(b.dataset.add);
+}
+const scrollWords = () => { for (const l of layers) l.scrollTop = promptBox.scrollTop; };
+promptBox.addEventListener('input', fit);
+promptBox.addEventListener('scroll', scrollWords);
+$('add').addEventListener('click', e => {
+  const extra = e.target.dataset.add;
+  if (!extra) return;
+  promptBox.value = promptBox.value.includes(extra) ? promptBox.value.replace(extra, '') : promptBox.value.trimEnd() + extra;
+  fit();
+});
+
+// ---------- Settings ----------
+const SHAPES = [[512, 512, 'Square'], [768, 512, 'Wide, 3 to 2'], [768, 432, 'Wide, 16 to 9'], [512, 768, 'Tall, 2 to 3'], [432, 768, 'Tall, 9 to 16']];
+for (const [w, h, name] of SHAPES) {
+  const k = 1 / Math.max(w, h), i = el('i');
+  i.style.cssText = `width:${w * k}em;height:${h * k}em`;
+  const b = el('button', { type: 'button', title: name, ariaLabel: name }, i);
+  b.onclick = () => { $('width').value = w; $('height').value = h; shapes(); };
+  $('shapes').append(b);
+}
+function shapes() {
+  [...$('shapes').children].forEach((b, i) => b.ariaPressed = +$('width').value === SHAPES[i][0] && +$('height').value === SHAPES[i][1]);
+}
+for (const id of ['width', 'height']) {
+  $(id).addEventListener('input', shapes);
+  $(id).addEventListener('change', () => { const v = +$(id).value || 512; $(id).value = Math.max(256, Math.min(1536, Math.round(v / 8) * 8)); shapes(); });
+}
+const values = () => { $('stepsOut').value = $('steps').value; $('cfgOut').value = $('cfg').value; };
+$('steps').oninput = $('cfg').oninput = values;
+function dots() {  // behind the sliders: as many as fit, from small to big
+  const n = Math.floor($('steps').clientWidth / 8), step = $('steps').clientWidth / n;
+  let all = '';
+  for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) all += `<circle cx="${((i + (j % 2 ? .75 : .25)) * step).toFixed(1)}" cy="${3 + j * 8}" r="${(.5 + i / n * 3.6).toFixed(2)}"/>`;
+  document.documentElement.style.setProperty('--dots', `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${n * step}" height="22" fill="#18161c">${all}</svg>`)}")`);
+}
+
+async function get(url) { const r = await fetch(url); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `The server answered ${r.status}`); return r.json(); }
+async function backends() {
+  const all = await get('/backends'), box = $('backend'), before = box.value;
+  box.replaceChildren(...Object.entries(all).map(([id, b]) => el('option', { value: id, disabled: !b.available, textContent: b.available ? b.name : `${b.name} (not running)` })));
+  box.value = all[before]?.available ? before : Object.keys(all).find(id => all[id].available) || '';
+  await models();
+}
+async function models() {
+  const by = $('backend').value, box = $('model'), before = box.value;
+  const list = await get(`/models?backend=${encodeURIComponent(by)}`);
+  box.replaceChildren(...(list.length ? list.map(m => el('option', { value: m, textContent: m.replace(/^[^/]+\//, '').replace(/[-_]/g, ' '), title: m })) : [el('option', { value: '', textContent: 'No models found' })]));
+  if (list.includes(before)) box.value = before;
+  $('cfg').disabled = $('negative').disabled = by === 'ollama';
+  const s = $('sampler');
+  s.disabled = by !== 'sd-webui';
+  if (!s.disabled && s.options.length < 2) s.replaceChildren(...(await get('/samplers')).map(n => el('option', { value: n, textContent: n })));
+}
+$('backend').onchange = () => models().catch(fail);
+
+function use(s) {
+  if (s.prompt) promptBox.value = s.prompt;
+  $('negative').value = s.negative_prompt || '';
+  if (s.steps) $('steps').value = s.steps;
+  if (s.cfg_scale) $('cfg').value = s.cfg_scale;
+  if (s.width) $('width').value = s.width;
+  if (s.height) $('height').value = s.height;
+  $('seed').value = s.seed > 0 ? s.seed : '';
+  if ([...$('model').options].some(o => o.value === s.model)) $('model').value = s.model;
+  values(); shapes(); fit();
+}
+
+// ---------- The sheet ----------
+function place() {
+  const bed = $('bed'), small = innerWidth <= 960, side = small ? 0 : 36;
+  const w = bed.clientWidth - side;
+  if (small) bed.style.height = Math.min(w / ratio, innerHeight * .75) + 'px'; else bed.style.height = '';
+  const h = bed.clientHeight, width = Math.floor(Math.min(w, h * ratio)), height = Math.round(width / ratio);
+  Object.assign($('stock').style, { width: width + 'px', height: height + 'px', left: (small ? (w - width) / 2 : w - width) + 'px', top: '0px' });
+  // the caption stays right under the picture
+  const under = document.querySelector('.under'), room = small ? w : Math.min(w, Math.max(width, 420));
+  under.style.transform = small ? '' : `translateY(${height - h}px)`;
+  under.style.marginLeft = small ? '' : w - room + 'px';
+  under.style.marginRight = small ? '' : side + 'px';
+  under.classList.toggle('tight', room < 500);
+  press.resize(width, height);
+}
+new ResizeObserver(() => { place(); fit(); dots(); }).observe($('bed'));
+press.onink = p => [...$('bar').children].forEach((i, n) => i.style.setProperty('--f', Math.round(p[n] * 100) + '%'));
+
+function say(text, bad = false) { $('say').textContent = text; $('say').classList.toggle('bad', bad); }
+const fail = e => say(e.message === 'Failed to fetch' ? "Can't reach the server. Is server.py still running?" : e.message, true);
+function buttons() {
+  const busy = jobs.length > 0;
+  $('busyActs').hidden = !busy;
+  $('doneActs').hidden = busy || !shown;
+  $('stock').classList.toggle('full', !busy && !!shown);
+  $('go').querySelector('b').textContent = busy || shown ? 'Print another' : 'Print it';
+  document.title = busy && jobs[0].step ? `${jobs[0].step}/${jobs[0].total} OllamaForge` : 'OllamaForge';
+}
+async function show(item, quick) {
+  const s = item.settings || {}, image = await picture(item.src);
+  ratio = image.naturalWidth / image.naturalHeight;
+  place();
+  shown = item;
+  buttons();
+  $('canvas').ariaLabel = s.prompt || 'Your picture';
+  await press.finish(image, { quick });
+}
+
+// ---------- Printing ----------
+const settings = () => ({
+  backend: $('backend').value, prompt: promptBox.value.trim(), negative_prompt: $('negative').value.trim(),
+  model: $('model').value, sampler: $('sampler').value, steps: +$('steps').value, cfg_scale: +$('cfg').value,
+  width: +$('width').value, height: +$('height').value, seed: parseInt($('seed').value) || -1,
+});
+$('job').addEventListener('submit', e => {
+  e.preventDefault();
+  if (!promptBox.value.trim()) { promptBox.focus(); say('Type what you want to see first.'); return; }
+  for (const id of ['width', 'height']) $(id).dispatchEvent(new Event('change'));
+  jobs.push({ settings: settings(), stop: new AbortController() });
+  words.classList.add('straight');
+  setTimeout(() => words.classList.remove('straight'), 260);
+  rack();
+  if (jobs.length === 1) next(); else { buttons(); progressText(); }
+  if (innerWidth <= 960) $('bed').scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+function progressText() {
+  const j = jobs[0], rest = jobs.length - 1;
+  if (!j) return;
+  const doing = j.step ? `Step ${j.step} of ${j.total}` : j.loading ? 'Getting the model ready. The first time, it has to download.' : 'Starting';
+  say(doing + (rest ? `, ${rest} more waiting` : ''));
+}
+async function next() {
+  const job = jobs[0];
+  if (!job) return;
+  const s = job.settings;
+  shown = null;
+  ratio = s.width / s.height;
+  place();
+  press.blank();
+  $('canvas').ariaLabel = `Printing: ${s.prompt}`;
+  buttons(); progressText();
+  const from = performance.now();
+  let result = null;
+  try {
+    const r = await fetch('/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s), signal: job.stop.signal });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `The server answered ${r.status}`);
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let rest = ''; ;) {
+      const { done, value } = await reader.read();
+      const lines = (rest + (value || '')).split('\n');
+      rest = done ? '' : lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let m;
+        try { m = JSON.parse(line); } catch { continue; }
+        if (m.error) throw new Error(m.error);
+        if (m.status) { job.loading = m.status === 'loading'; progressText(); }
+        if (m.completed !== undefined && m.total) {
+          Object.assign(job, { step: m.completed, total: m.total });
+          const preview = m.preview && await picture(`data:image/jpeg;base64,${m.preview}`);
+          press.progress(m.completed / m.total, preview);
+          progressText(); buttons();
         }
+        if (m.done && m.image) result = m;
+      }
+      if (done) break;
+    }
+    if (!result) throw new Error('No picture came back.');
+  } catch (e) {
+    jobs.shift();
+    if (e.name === 'AbortError') say('Stopped.'); else fail(e);
+    press.blank();
+    rack(); buttons();
+    if (jobs.length) next();
+    return;
+  }
+  const seconds = Math.round((performance.now() - from) / 1000);
+  jobs.shift();
+  await history().catch(() => {});
+  const made = { ...s, seed: result.seed || s.seed };
+  const item = { id: result.id, settings: made, src: `data:image/png;base64,${result.image}` };
+  say(`Printed in ${seconds < 90 ? plural(seconds, 'second') : plural(Math.round(seconds / 60), 'minute')}` + (made.seed > 0 ? `, seed ${made.seed}` : '') + (jobs.length ? `. ${jobs.length} more to go` : ''));
+  await show(item);
+  if (jobs.length) setTimeout(next, 1200);
+}
+$('stop').onclick = () => jobs[0]?.stop.abort();
 
-        function selectBackend(id) {
-            currentBackend = id;
-            document.querySelectorAll('.backend-badge').forEach(b => b.classList.remove('active'));
-            document.querySelector(`.backend-badge:nth-child(${Object.keys({ollama:1,'sd-webui':2,comfyui:3})[id] || 1})`);
-            checkBackends();
-            loadModels();
-        }
+// ---------- All the prints ----------
+async function history() { prints = (await get('/history/index')).map(p => ({ ...p, src: `/history/${p.id}.png` })); rack(); }
+const known = new Map();
+function rack() {
+  const waiting = jobs.slice(1).map(j => {
+    const stop = el('button', { type: 'button', className: 'plain', textContent: 'Cancel' });
+    stop.style.alignSelf = 'flex-start';
+    stop.onclick = () => { jobs = jobs.filter(x => x !== j); rack(); progressText(); };
+    const e = el('div', { className: 'print wait' }, el('p', { textContent: j.settings.prompt }), stop);
+    e.style.setProperty('--r', j.settings.width / j.settings.height);
+    return e;
+  });
+  for (const id of known.keys()) if (!prints.some(p => p.id === id)) known.delete(id);
+  $('rack').replaceChildren(...waiting.reverse(), ...prints.map(p => {
+    if (!known.has(p.id)) {
+      const s = p.settings || {}, img = el('img', { src: p.src, alt: s.prompt || '', loading: 'lazy', decoding: 'async' });
+      const b = el('button', { type: 'button', className: 'print' }, img);
+      b.style.setProperty('--r', (s.width || 1) / (s.height || 1));
+      b.onclick = () => look(p);
+      known.set(p.id, b);
+    }
+    return known.get(p.id);
+  }));
+  $('none').hidden = prints.length + waiting.length > 0;
+  $('clear').hidden = prints.length === 0;
+}
 
-        // ========== Models ==========
-        async function loadModels() {
-            try {
-                const response = await fetch(`/models?backend=${currentBackend}`);
-                const models = await response.json();
-                
-                modelSelect.innerHTML = '';
-                
-                if (models.length === 0) {
-                    modelSelect.innerHTML = '<option value="">No models found</option>';
-                    return;
-                }
-                
-                models.forEach(model => {
-                    const option = document.createElement('option');
-                    option.value = model;
-                    option.textContent = model.length > 40 ? model.substring(0, 40) + '...' : model;
-                    modelSelect.appendChild(option);
-                });
-            } catch (e) {
-                modelSelect.innerHTML = '<option value="">Error loading models</option>';
-            }
-        }
+// ---------- One print, up close ----------
+let looking = null;
+function look(p) {
+  looking = p;
+  const s = p.settings || {}, i = prints.findIndex(x => x.id === p.id);
+  $('lookImg').src = p.src;
+  $('lookImg').alt = $('lookWords').textContent = s.prompt || '';
+  const rows = [['Size', s.width && `${s.width} × ${s.height}`], ['Steps', s.steps], ['Guidance', p.backend !== 'ollama' && s.cfg_scale], ['Seed', s.seed > 0 && s.seed], ['Model', s.model?.replace(/^[^/]+\//, '')], ['Left out', s.negative_prompt],
+    ['Made', p.timestamp && new Date(p.timestamp).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })]];
+  $('lookSet').replaceChildren(...rows.filter(r => r[1]).flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]));
+  $('lookPrev').disabled = i <= 0; $('lookNext').disabled = i < 0 || i >= prints.length - 1;
+  $('lookPrev').style.opacity = i <= 0 ? .3 : 1; $('lookNext').style.opacity = i < 0 || i >= prints.length - 1 ? .3 : 1;
+  $('lookDelete').textContent = 'Delete'; $('lookDelete').hidden = !p.id; $('lookCopy').textContent = 'Copy';
+  if (!$('look').open) $('look').showModal();
+}
+const turn = by => { const i = prints.findIndex(x => x.id === looking?.id); if (i >= 0 && prints[i + by]) look(prints[i + by]); };
+$('lookPrev').onclick = () => turn(-1);
+$('lookNext').onclick = () => turn(1);
+$('lookBack').onclick = () => $('look').close();
+$('look').addEventListener('keydown', e => { if (e.key === 'ArrowLeft') turn(-1); if (e.key === 'ArrowRight') turn(1); });
+$('look').querySelector('figure').onclick = e => { if (e.target.tagName !== 'IMG') $('look').close(); };
+$('lookUse').onclick = () => { use(looking.settings || {}); $('look').close(); scrollTo({ top: 0, behavior: 'smooth' }); if (!jobs.length) { say('Same words and settings, ready to print.'); show(looking); } };
+$('lookDelete').onclick = async e => {
+  if (e.target.textContent === 'Delete') { e.target.textContent = 'Really delete?'; return; }
+  const gone = looking, i = prints.findIndex(x => x.id === gone.id);
+  try { await remove(gone.id); } catch (err) { fail(err); $('look').close(); return; }
+  prints[i] || prints[i - 1] ? look(prints[i] || prints[i - 1]) : $('look').close();
+};
+async function remove(id) {
+  const r = await fetch(`/history/${id}`, { method: 'DELETE' }), answer = await r.json();
+  if (!answer.SUCCESS) throw new Error(answer.error || "That picture couldn't be deleted.");
+  prints = prints.filter(p => p.id !== id);
+  rack();
+  if (shown?.id === id) { shown = null; if (!jobs.length) test(); }
+}
+$('clear').onclick = () => { $('askText').textContent = `${plural(prints.length, 'picture')} will be gone from this computer for good.`; $('ask').showModal(); };
+$('askNo').onclick = () => $('ask').close();
+$('askYes').onclick = async () => { $('ask').close(); try { for (const p of [...prints]) await remove(p.id); } catch (e) { fail(e); } };
 
-        async function loadSamplers() {
-            try {
-                const response = await fetch('/samplers');
-                const samplers = await response.json();
-                
-                samplerSelect.innerHTML = '';
-                samplers.forEach(sampler => {
-                    const option = document.createElement('option');
-                    option.value = sampler;
-                    option.textContent = sampler;
-                    samplerSelect.appendChild(option);
-                });
-            } catch (e) {
-                console.error('Failed to load samplers');
-            }
-        }
+function download(p) { el('a', { href: p.src, download: `ollamaforge-${p.id || Date.now()}.png` }).click(); }
+async function copy(p, button) {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': fetch(p.src).then(r => r.blob()) })]);
+    button.textContent = 'Copied';
+  } catch { button.textContent = "Can't copy here"; }
+  setTimeout(() => button.textContent = 'Copy', 1600);
+}
+$('save').onclick = () => download(shown);
+$('copy').onclick = e => copy(shown, e.target);
+const openShown = () => { if (shown && !jobs.length) look(prints.find(p => p.id === shown.id) || shown); };
+$('open').onclick = $('canvas').onclick = openShown;
+$('lookSave').onclick = () => download(looking);
+$('lookCopy').onclick = e => copy(looking, e.target);
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); $('job').requestSubmit(); } });
 
-        // ========== Generation ==========
-        function updateQueueUI() {
-            generationQueueEl.innerHTML = '';
-            generationQueue.forEach(gen => {
-                const el = document.createElement('div');
-                el.className = 'queue-item';
-                el.id = `queue-${gen.id}`;
-                el.innerHTML = `
-                    <div class="queue-item-spinner"></div>
-                    <span>${gen.prompt.substring(0, 20)}${gen.prompt.length > 20 ? '...' : ''}</span>
-                    <span class="queue-item-progress">${gen.progress || '0%'}</span>
-                    <button class="queue-item-cancel" onclick="cancelGeneration(${gen.id})">✕</button>
-                `;
-                generationQueueEl.appendChild(el);
-            });
-        }
+// ---------- Nothing printed yet: a test print ----------
+function test() {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 512;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 512);
+  g.globalCompositeOperation = 'multiply';
+  for (const [x, y, a, b] of [[256, 190, '#00b4f0', '#d8f3ff'], [188, 306, '#ee0a86', '#ffe0f0'], [324, 306, '#ffe000', '#fffbe0']]) {
+    const f = g.createLinearGradient(x - 130, y - 130, x + 130, y + 130);
+    f.addColorStop(0, a); f.addColorStop(.35, a); f.addColorStop(1, b);
+    g.fillStyle = f; g.beginPath(); g.arc(x, y, 138, 0, 7); g.fill();
+  }
+  ratio = 1; place(); press.blank();
+  press.progress(1, c);
+  press.want.ink = 1;
+  $('canvas').ariaLabel = 'Test print: three overlapping circles in cyan, magenta and yellow';
+  say('Test print. Yours goes here.');
+  buttons();
+}
 
-        function cancelGeneration(id) {
-            const gen = generationQueue.find(g => g.id === id);
-            if (gen && gen.controller) {
-                gen.controller.abort();
-            }
-            generationQueue = generationQueue.filter(g => g.id !== id);
-            updateQueueUI();
-        }
-
-        async function generateImage() {
-            const prompt = promptInput.value.trim();
-            if (!prompt) return;
-            
-            const genId = ++generationIdCounter;
-            const controller = new AbortController();
-            
-            let seed = parseInt(seedInput.value) || -1;
-            if (randomSeedCheckbox.checked) seed = -1;
-            
-            const requestData = {
-                backend: currentBackend,
-                prompt: prompt,
-                negative_prompt: negativePromptInput.value.trim(),
-                model: modelSelect.value,
-                sampler: samplerSelect.value,
-                steps: parseInt(stepsSlider.value),
-                cfg_scale: parseFloat(cfgSlider.value),
-                width: parseInt(widthSlider.value),
-                height: parseInt(heightSlider.value),
-                seed: seed
-            };
-            
-            const genItem = {
-                id: genId,
-                prompt: prompt,
-                progress: '0%',
-                controller: controller,
-                requestData: requestData
-            };
-            
-            generationQueue.push(genItem);
-            updateQueueUI();
-            
-            // Show result section with loading state (only if first generation)
-            resultSection.classList.add('active');
-            if (generationQueue.length === 1) {
-                resultImage.classList.add('loading');
-                resultLoadingOverlay.classList.add('active');
-            }
-            resultLoadingText.textContent = `Starting generation ${genId}...`;
-            hideMessages();
-            
-            try {
-                const response = await fetch('/generate', {
-                    method: 'POST',
-                    headers: { 
-                        'Content-Type': 'application/json',
-                        'Connection': 'keep-alive'
-                    },
-                    body: JSON.stringify(requestData),
-                    signal: controller.signal,
-                    keepalive: true
-                });
-                
-                if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}`);
-                }
-                
-                const reader = response.body.getReader();
-                const decoder = new TextDecoder();
-                let buffer = '';
-                
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    
-                    buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split('\n');
-                    
-                    for (let i = 0; i < lines.length - 1; i++) {
-                        const line = lines[i].trim();
-                        if (line) {
-                            try {
-                                const data = JSON.parse(line);
-                                handleStreamData(data, genId);
-                            } catch (e) {}
-                        }
-                    }
-                    buffer = lines[lines.length - 1];
-                }
-                
-                if (buffer.trim()) {
-                    try { handleStreamData(JSON.parse(buffer), genId); } catch (e) {}
-                }
-            } catch (e) {
-                if (e.name !== 'AbortError') {
-                    showError(`Generation #${genId} failed: ${e.message}`);
-                }
-                // Only hide overlay if no more generations pending
-                if (generationQueue.length <= 1) {
-                    resultLoadingOverlay.classList.remove('active');
-                    resultImage.classList.remove('loading');
-                }
-            } finally {
-                generationQueue = generationQueue.filter(g => g.id !== genId);
-                updateQueueUI();
-                // Hide overlay if queue is now empty
-                if (generationQueue.length === 0) {
-                    resultLoadingOverlay.classList.remove('active');
-                    resultImage.classList.remove('loading');
-                }
-            }
-        }
-
-        function handleStreamData(data, genId) {
-            const gen = generationQueue.find(g => g.id === genId);
-            
-            if (data.error) {
-                showError(`Generation #${genId}: ${data.error}`);
-                // Only clear overlay if this was the only/last generation
-                if (generationQueue.length <= 1) {
-                    resultLoadingOverlay.classList.remove('active');
-                    resultImage.classList.remove('loading');
-                }
-                return;
-            }
-            
-            if (data.status === 'generating') {
-                resultLoadingText.textContent = `Generating #${genId} with ${data.backend}...`;
-            }
-            
-            if (data.completed !== undefined && data.total !== undefined) {
-                const pct = Math.round((data.completed / data.total) * 100);
-                resultLoadingText.textContent = `#${genId}: Step ${data.completed}/${data.total}`;
-                if (gen) {
-                    gen.progress = `${pct}%`;
-                    updateQueueUI();
-                }
-                
-                // Show preview image if available (live evolution)
-                if (data.preview) {
-                    resultImage.src = `data:image/jpeg;base64,${data.preview}`;
-                    resultImage.classList.remove('loading');
-                }
-            }
-            
-            if (data.done && data.image) {
-                currentImageBase64 = data.image;
-                resultImage.src = `data:image/png;base64,${data.image}`;
-                // Only clear loading state when queue will be empty after this completes
-                if (generationQueue.length <= 1) {
-                    resultImage.classList.remove('loading');
-                    resultLoadingOverlay.classList.remove('active');
-                }
-                showInfo(`Generation #${genId} complete!`);
-                
-                // Immediately update history and gallery
-                renderHistory();
-                renderGallery();
-            }
-        }
-
-        // ========== History ==========
-        async function getHistory() {
-            try {
-                const response = await fetch('/history/index');
-                historyCache = await response.json();
-                return historyCache;
-            } catch (e) {
-                return [];
-            }
-        }
-
-        async function loadHistoryItem(id) {
-            try {
-                let item = historyDetailCache.get(id);
-                if (!item) {
-                    const response = await fetch(`/history/${id}`);
-                    item = await response.json();
-                    historyDetailCache.set(id, item);
-                }
-                
-                if (item?.image) {
-                    const s = item.settings || {};
-                    if (s.prompt) promptInput.value = s.prompt;
-                    if (s.negative_prompt) negativePromptInput.value = s.negative_prompt;
-                    if (s.steps) { stepsSlider.value = s.steps; stepsValue.textContent = s.steps; }
-                    if (s.cfg_scale) { cfgSlider.value = s.cfg_scale; cfgValue.textContent = s.cfg_scale; }
-                    if (s.width) { widthSlider.value = s.width; widthValue.textContent = s.width; }
-                    if (s.height) { heightSlider.value = s.height; heightValue.textContent = s.height; }
-                    if (s.seed) { seedInput.value = s.seed; seedValueDisplay.textContent = s.seed; }
-                    
-                    charCount.textContent = promptInput.value.length;
-                    updateAspectPresets();
-                    
-                    currentImageBase64 = item.image;
-                    resultImage.src = `data:image/png;base64,${item.image}`;
-                    resultSection.classList.add('active');
-                    hideMessages();
-                    
-                    document.querySelector('[data-view="generator"]').click();
-                }
-            } catch (e) {
-                showError('Failed to load image');
-            }
-        }
-
-        async function deleteHistoryItem(id) {
-            const response = await fetch(`/history/${id}`, { method: 'DELETE' });
-            const result = await response.json();
-            if (result.SUCCESS) {
-                historyCache = historyCache.filter(i => i.id !== id);
-                historyDetailCache.delete(id);
-                renderHistory();
-                renderGallery();
-            }
-        }
-
-        async function renderHistory() {
-            const history = await getHistory();
-            historyList.innerHTML = '';
-            
-            if (history.length === 0) {
-                historyList.innerHTML = '<div class="history-empty"><div class="history-empty-icon">🖼️</div><div>No images yet</div></div>';
-                return;
-            }
-            
-            for (const item of history) {
-                const el = document.createElement('div');
-                el.className = 'history-item';
-                el.innerHTML = `
-                    <img src="" alt="">
-                    <div class="history-item-overlay"><div class="history-item-prompt">${getPromptText(item.settings) || 'No prompt'}</div></div>
-                    <button class="history-item-delete">✕</button>
-                `;
-                
-                el.querySelector('.history-item-delete').onclick = (e) => { e.stopPropagation(); deleteHistoryItem(item.id); };
-                el.addEventListener('click', async () => {
-                    let cached = historyDetailCache.get(item.id);
-                    if (!cached) {
-                        const r = await fetch(`/history/${item.id}`);
-                        cached = await r.json();
-                        historyDetailCache.set(item.id, cached);
-                    }
-                    if (cached?.image) {
-                        currentImageBase64 = cached.image;
-                        lightboxImage.src = `data:image/png;base64,${cached.image}`;
-                        lightbox.classList.add('active');
-                    }
-                });
-                el.addEventListener('dblclick', () => loadHistoryItem(item.id));
-                
-                historyList.appendChild(el);
-                
-                // Load thumbnail
-                let cached = historyDetailCache.get(item.id);
-                if (!cached) {
-                    fetch(`/history/${item.id}`).then(r => r.json()).then(data => {
-                        historyDetailCache.set(item.id, data);
-                        if (data?.image) el.querySelector('img').src = `data:image/png;base64,${data.image}`;
-                    });
-                } else if (cached.image) {
-                    el.querySelector('img').src = `data:image/png;base64,${cached.image}`;
-                }
-            }
-        }
-
-        async function renderGallery() {
-            const history = await getHistory();
-            galleryGrid.innerHTML = '';
-            
-            if (history.length === 0) {
-                galleryGrid.innerHTML = '<div class="history-empty" style="grid-column:1/-1;"><div class="history-empty-icon">🖼️</div><div>No images yet</div></div>';
-                return;
-            }
-            
-            for (const item of history) {
-                const s = item.settings || {};
-                const el = document.createElement('div');
-                el.className = 'gallery-item';
-                el.innerHTML = `
-                    <img src="" alt="">
-                    <div class="gallery-item-info">
-                        <div class="gallery-item-prompt">${getPromptText(s) || 'No prompt'}</div>
-                        <div class="gallery-item-meta">
-                            <span>📐 ${s.width||'?'}×${s.height||'?'}</span>
-                            <span>🔢 ${s.steps||'?'} steps</span>
-                        </div>
-                    </div>
-                `;
-                
-                el.addEventListener('click', async () => {
-                    let cached = historyDetailCache.get(item.id);
-                    if (!cached) {
-                        const r = await fetch(`/history/${item.id}`);
-                        cached = await r.json();
-                        historyDetailCache.set(item.id, cached);
-                    }
-                    if (cached?.image) {
-                        currentImageBase64 = cached.image;
-                        lightboxImage.src = `data:image/png;base64,${cached.image}`;
-                        lightbox.classList.add('active');
-                    }
-                });
-                el.addEventListener('dblclick', (e) => { e.stopPropagation(); loadHistoryItem(item.id); });
-                
-                galleryGrid.appendChild(el);
-                
-                // Load thumbnail
-                let cached = historyDetailCache.get(item.id);
-                if (!cached) {
-                    fetch(`/history/${item.id}`).then(r => r.json()).then(data => {
-                        historyDetailCache.set(item.id, data);
-                        if (data?.image) el.querySelector('img').src = `data:image/png;base64,${data.image}`;
-                    });
-                } else if (cached.image) {
-                    el.querySelector('img').src = `data:image/png;base64,${cached.image}`;
-                }
-            }
-        }
-
-        // ========== Image Actions ==========
-        function downloadImage() {
-            if (!currentImageBase64) return;
-            const link = document.createElement('a');
-            link.href = `data:image/png;base64,${currentImageBase64}`;
-            link.download = `flux-studio-${Date.now()}.png`;
-            link.click();
-        }
-
-        async function copyImage() {
-            if (!currentImageBase64) return;
-            try {
-                const r = await fetch(`data:image/png;base64,${currentImageBase64}`);
-                const blob = await r.blob();
-                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-                showInfo('Copied to clipboard!');
-            } catch (e) {
-                showError('Copy failed');
-            }
-        }
-
-        // ========== Aspect Presets ==========
-        function updateAspectPresets() {
-            const w = parseInt(widthSlider.value);
-            const h = parseInt(heightSlider.value);
-            document.querySelectorAll('.aspect-preset').forEach(btn => {
-                btn.classList.toggle('active', parseInt(btn.dataset.width) === w && parseInt(btn.dataset.height) === h);
-            });
-        }
-
-        // ========== Modal ==========
-        function showModal(title, msg, onConfirm) {
-            document.getElementById('modalTitle').textContent = title;
-            document.getElementById('modalMessage').textContent = msg;
-            confirmModal.classList.add('active');
-            
-            const confirmBtn = document.getElementById('modalConfirm');
-            const cancelBtn = document.getElementById('modalCancel');
-            const newConfirm = confirmBtn.cloneNode(true);
-            const newCancel = cancelBtn.cloneNode(true);
-            confirmBtn.parentNode.replaceChild(newConfirm, confirmBtn);
-            cancelBtn.parentNode.replaceChild(newCancel, cancelBtn);
-            
-            newConfirm.onclick = () => { confirmModal.classList.remove('active'); if (onConfirm) onConfirm(); };
-            newCancel.onclick = () => confirmModal.classList.remove('active');
-        }
-
-        async function deleteAllHistory() {
-            showModal('Delete All', 'Delete all generated images?', async () => {
-                const history = await getHistory();
-                for (const item of history) {
-                    await fetch(`/history/${item.id}`, { method: 'DELETE' });
-                }
-                historyCache = [];
-                historyDetailCache.clear();
-                renderHistory();
-                renderGallery();
-            });
-        }
-
-        // ========== Event Listeners ==========
-        form.addEventListener('submit', (e) => { e.preventDefault(); generateImage(); });
-        
-        promptInput.addEventListener('input', () => charCount.textContent = promptInput.value.length);
-        document.getElementById('clearPromptBtn').onclick = () => { promptInput.value = ''; charCount.textContent = '0'; };
-        
-        stepsSlider.oninput = (e) => stepsValue.textContent = e.target.value;
-        cfgSlider.oninput = (e) => cfgValue.textContent = e.target.value;
-        widthSlider.oninput = (e) => { widthValue.textContent = e.target.value; updateAspectPresets(); };
-        heightSlider.oninput = (e) => { heightValue.textContent = e.target.value; updateAspectPresets(); };
-        seedInput.oninput = (e) => seedValueDisplay.textContent = e.target.value;
-        
-        document.querySelectorAll('.aspect-preset').forEach(btn => {
-            btn.onclick = () => {
-                widthSlider.value = btn.dataset.width;
-                heightSlider.value = btn.dataset.height;
-                widthValue.textContent = btn.dataset.width;
-                heightValue.textContent = btn.dataset.height;
-                updateAspectPresets();
-            };
-        });
-        
-        document.querySelectorAll('.prompt-suggestion').forEach(btn => {
-            btn.onclick = () => {
-                const suffix = promptSuggestions[btn.dataset.prompt];
-                if (suffix && !promptInput.value.includes(suffix)) {
-                    promptInput.value = promptInput.value.trimEnd() + suffix;
-                    charCount.textContent = promptInput.value.length;
-                }
-            };
-        });
-        
-        document.getElementById('randomizeSeedBtn').onclick = () => {
-            const s = Math.floor(Math.random() * 999999999);
-            seedInput.value = s;
-            seedValueDisplay.textContent = s;
-            randomSeedCheckbox.checked = false;
-        };
-        
-        // Negative prompt toggle
-        document.getElementById('negativePromptHeader').onclick = () => {
-            document.getElementById('negativePromptContent').classList.toggle('open');
-            document.getElementById('negativePromptToggle').classList.toggle('open');
-        };
-        
-        // History
-        document.getElementById('refreshHistoryBtn').onclick = () => { historyCache = []; historyDetailCache.clear(); renderHistory(); renderGallery(); checkBackends(); loadModels(); };
-        document.getElementById('deleteAllBtn').onclick = deleteAllHistory;
-        
-        // View tabs
-        document.querySelectorAll('.view-tab').forEach(tab => {
-            tab.onclick = () => {
-                document.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
-                tab.classList.add('active');
-                const view = tab.dataset.view;
-                document.getElementById('generatorView').style.display = view === 'generator' ? 'flex' : 'none';
-                document.getElementById('galleryView').classList.toggle('active', view === 'gallery');
-                if (view === 'gallery') renderGallery();
-            };
-        });
-        
-        // Result actions
-        document.getElementById('downloadBtn').onclick = downloadImage;
-        document.getElementById('copyBtn').onclick = copyImage;
-        document.getElementById('regenerateBtn').onclick = () => form.requestSubmit();
-        document.getElementById('fullscreenBtn').onclick = () => {
-            if (currentImageBase64) {
-                lightboxImage.src = `data:image/png;base64,${currentImageBase64}`;
-                lightbox.classList.add('active');
-            }
-        };
-        resultImage.onclick = () => {
-            if (currentImageBase64) {
-                lightboxImage.src = `data:image/png;base64,${currentImageBase64}`;
-                lightbox.classList.add('active');
-            }
-        };
-        
-        // Lightbox
-        const lightboxClose = document.getElementById('lightboxClose');
-        const lightboxDownload = document.getElementById('lightboxDownload');
-        const lightboxCopy = document.getElementById('lightboxCopy');
-        
-        if (lightboxClose) {
-            lightboxClose.addEventListener('click', (e) => {
-                e.stopPropagation();
-                lightbox.classList.remove('active');
-            });
-        }
-        
-        lightbox.onclick = (e) => { if (e.target === lightbox) lightbox.classList.remove('active'); };
-        
-        if (lightboxDownload) lightboxDownload.onclick = downloadImage;
-        if (lightboxCopy) lightboxCopy.onclick = copyImage;
-        
-        // Modal
-        confirmModal.onclick = (e) => { if (e.target === confirmModal) confirmModal.classList.remove('active'); };
-        
-        // Keyboard shortcuts
-        document.addEventListener('keydown', (e) => {
-            if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); generateImage(); }
-            if (e.key === 'Escape') { lightbox.classList.remove('active'); confirmModal.classList.remove('active'); }
-        });
-
-        // ========== Initialize ==========
-        (async function init() {
-            await checkBackends();
-            await loadModels();
-            await loadSamplers();
-            await renderHistory();
-        })();
-    </script>
+// ---------- Start ----------
+values(); shapes();
+document.fonts.ready.then(fit);
+backends().catch(fail);
+history().then(() => { if (jobs.length) return; if (prints[0]) { say('Your last print'); return show(prints[0]); } test(); }).catch(e => { test(); fail(e); });
+</script>
 </body>
 </html>

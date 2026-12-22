@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-Flux Studio - Multi-Backend Image Generation Server
-Supports: Native Diffusers, Ollama (Mac), Stable Diffusion WebUI, ComfyUI
+OllamaForge: type what you want to see, and this computer makes the picture.
+Works with: built-in Diffusers, Ollama, Stable Diffusion WebUI
 """
 
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import argparse
 import json
+import random
 import urllib.request
 import urllib.error
 from pathlib import Path
@@ -15,15 +17,22 @@ import os
 import re
 import io
 import threading
+from urllib.parse import parse_qs, urlsplit
 from PIL import Image
 
 # ============ CONFIGURATION ============
+HOST = "127.0.0.1"  # only this computer; see --host
 PORT = 6010
+
+LOCAL_NAMES = {"127.0.0.1", "localhost", "::1"}
 
 # Native Diffusers pipeline (loaded on first use)
 diffusers_pipeline = None
 diffusers_model_name = None
 diffusers_lock = threading.Lock()
+
+# One picture at a time: a pipeline can't make two at once
+generate_lock = threading.Lock()
 
 # Available native models (fully open - no auth required)
 NATIVE_MODELS = [
@@ -37,18 +46,18 @@ NATIVE_MODELS = [
 # Backend URLs (all local)
 BACKENDS = {
     "native": {
-        "name": "Native (Diffusers)",
+        "name": "Built in",
         "url": None,
         "api_path": None,
         "models_path": None,
-        "description": "Built-in - no setup required"
+        "description": "Diffusers, nothing else to set up"
     },
     "ollama": {
         "name": "Ollama",
         "url": "http://localhost:11434",
         "api_path": "/api/generate",
         "models_path": "/api/tags",
-        "description": "Ollama (Mac M1/M2/M3 only)"
+        "description": "Image models in Ollama"
     },
     "sd-webui": {
         "name": "Stable Diffusion WebUI",
@@ -56,17 +65,10 @@ BACKENDS = {
         "api_path": "/sdapi/v1/txt2img",
         "models_path": "/sdapi/v1/sd-models",
         "description": "AUTOMATIC1111 WebUI (Windows/Linux)"
-    },
-    "comfyui": {
-        "name": "ComfyUI", 
-        "url": "http://localhost:8188",
-        "api_path": "/prompt",
-        "models_path": "/object_info",
-        "description": "ComfyUI (Windows/Linux)"
     }
 }
 
-# Default Ollama models (for Mac)
+# Ollama models that make pictures
 OLLAMA_IMAGE_MODELS = [
     "x/z-image-turbo:bf16",
     "x/z-image-turbo:fp8",
@@ -75,6 +77,13 @@ OLLAMA_IMAGE_MODELS = [
     "x/flux2-klein:9b",
     "x/flux2-klein:latest"
 ]
+
+# What the page itself needs
+PAGE_FILES = {
+    "/print.js": "text/javascript; charset=utf-8",
+    "/fonts/archivo-800.woff2": "font/woff2",
+    "/fonts/archivo-600.woff2": "font/woff2",
+}
 
 HISTORY_DIR = Path(__file__).parent / "history"
 HISTORY_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
@@ -139,7 +148,7 @@ def check_backend_status(backend_id):
         return False
     try:
         req = urllib.request.Request(backend["url"], method="GET")
-        req.add_header("User-Agent", "FluxStudio/1.0")
+        req.add_header("User-Agent", "OllamaForge")
         with urllib.request.urlopen(req, timeout=2) as response:
             return response.status == 200
     except:
@@ -171,10 +180,6 @@ def warmup_models():
     # Check SD WebUI
     if check_backend_status("sd-webui"):
         print("   ✅ SD WebUI detected and ready")
-    
-    # Check ComfyUI
-    if check_backend_status("comfyui"):
-        print("   ✅ ComfyUI detected and ready")
     
     print("🚀 Warmup complete!\n")
 
@@ -209,12 +214,20 @@ def load_diffusers_pipeline(model_name):
             is_lcm = "lcm" in model_name.lower()
             
             # Load pipeline
-            diffusers_pipeline = StableDiffusionPipeline.from_pretrained(
-                model_name,
+            options = dict(
                 torch_dtype=dtype,
                 safety_checker=None,
                 requires_safety_checker=False,
             )
+            try:
+                # The half-size files, for models that have them
+                diffusers_pipeline = StableDiffusionPipeline.from_pretrained(
+                    model_name, variant="fp16", **options
+                )
+            except (OSError, ValueError):
+                diffusers_pipeline = StableDiffusionPipeline.from_pretrained(
+                    model_name, **options
+                )
             
             # Use LCM scheduler for LCM models
             if is_lcm:
@@ -230,11 +243,8 @@ def load_diffusers_pipeline(model_name):
                 try:
                     diffusers_pipeline.enable_xformers_memory_efficient_attention()
                     print("   ✅ xFormers memory efficient attention enabled")
-                except:
-                    try:
-                        diffusers_pipeline.enable_attention_slicing(1)
-                    except:
-                        pass
+                except Exception:
+                    pass  # PyTorch 2 has its own, and it's used by default
                 
                 # Enable VAE slicing for lower VRAM
                 try:
@@ -312,7 +322,8 @@ def generate_with_native(request_data, progress_callback=None):
                     preview = latents_to_preview(latents)
             
             # Send step+1 because step is 0-indexed but display should be 1-indexed
-            progress_callback(step + 1, steps, preview)
+            if progress_callback(step + 1, steps, preview) is False:
+                pipe._interrupt = True  # nobody is waiting for this one any more
         return callback_kwargs
     
     # Generate
@@ -427,7 +438,6 @@ def generate_with_ollama(request_data, handler):
         handler.send_response(response.status)
         content_type = response.headers.get("Content-Type", "application/x-ndjson")
         handler.send_header("Content-Type", content_type)
-        handler.send_header("Access-Control-Allow-Origin", "*")
         handler.send_header("Cache-Control", "no-cache")
         handler.send_header("X-Accel-Buffering", "no")
         handler.end_headers()
@@ -454,6 +464,10 @@ def save_to_history(image_base64, request_data, backend):
     try:
         ensure_history_dir()
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+        number = 2
+        while (HISTORY_DIR / f"{timestamp}.png").exists():  # two in the same second
+            timestamp = f"{timestamp.split('-')[0]}-{number}"
+            number += 1
         
         # Save image
         image_path = HISTORY_DIR / f"{timestamp}.png"
@@ -493,10 +507,38 @@ def save_to_history(image_base64, request_data, backend):
 
 class ProxyHandler(BaseHTTPRequestHandler):
     
+    def is_own_page(self):
+        """True if the request comes from OllamaForge's own page.
+        
+        Other websites open in the same browser can also send requests to this
+        computer. They must not be able to read, make or delete pictures.
+        """
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        if origin is not None and urlsplit(origin).netloc != host:
+            return False
+        if self.headers.get("Sec-Fetch-Site") == "cross-site" and self.command != "GET":
+            return False
+        if HOST in LOCAL_NAMES:
+            return urlsplit("//" + host).hostname in LOCAL_NAMES
+        return True
+    
+    def parse_request(self):
+        """Turn away anything that isn't our own page, before it is handled"""
+        if not super().parse_request():
+            return False
+        if not self.is_own_page():
+            self.send_error_json(403, "Only OllamaForge's own page can do this")
+            return False
+        return True
+    
     def do_GET(self):
         """Handle GET requests"""
         if self.path == "/" or self.path == "/index.html":
-            self.serve_file("index.html", "text/html")
+            self.serve_file("index.html", "text/html; charset=utf-8")
+        
+        elif self.path in PAGE_FILES:
+            self.serve_file(self.path[1:], PAGE_FILES[self.path])
         
         elif self.path == "/backends":
             # Return available backends and their status
@@ -548,6 +590,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
         elif self.path == "/history/index":
             self.get_history_index()
         
+        elif self.path.startswith("/history/") and self.path.endswith(".png"):
+            self.get_history_picture()
+        
         elif self.path.startswith("/history/"):
             self.get_history_item()
         
@@ -568,26 +613,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
         else:
             self.send_error(404, "Endpoint not found")
     
-    def do_OPTIONS(self):
-        """Handle CORS preflight"""
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
-    
     # ---- Helper Methods ----
     
     def get_query_param(self, name):
         """Extract query parameter from path"""
-        if "?" in self.path:
-            query = self.path.split("?", 1)[1]
-            for param in query.split("&"):
-                if "=" in param:
-                    key, value = param.split("=", 1)
-                    if key == name:
-                        return value
-        return None
+        return parse_qs(urlsplit(self.path).query).get(name, [None])[0]
     
     def serve_file(self, filename, content_type):
         """Serve a static file"""
@@ -596,7 +626,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
             with open(file_path, "rb") as f:
                 content = f.read()
             self.send_response(200)
-            self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
@@ -608,7 +639,6 @@ class ProxyHandler(BaseHTTPRequestHandler):
         body = json.dumps(data).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -618,7 +648,6 @@ class ProxyHandler(BaseHTTPRequestHandler):
         body = json.dumps({"error": message}).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
     
@@ -653,6 +682,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
             # Clean prompt
             request_data['prompt'] = request_data.get('prompt', '').replace('\n', ' ').replace('\r', ' ')
             
+            # Pick the random seed here, so it is saved and the picture can be made again
+            if request_data.get("seed", -1) in (-1, None):
+                request_data["seed"] = random.randrange(1, 2**31)
+            
             if backend == "native":
                 self.generate_native(request_data)
             elif backend == "sd-webui":
@@ -674,36 +707,48 @@ class ProxyHandler(BaseHTTPRequestHandler):
             # Send initial progress
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
-            self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
             
-            # Send "generating" status immediately
-            self.wfile.write(json.dumps({"status": "generating", "backend": "native"}).encode() + b"\n")
-            self.wfile.flush()
+            gone = False
+            
+            def tell(message):
+                """Send one line to the page; False once the page has gone away"""
+                nonlocal gone
+                try:
+                    self.wfile.write(json.dumps(message).encode() + b"\n")
+                    self.wfile.flush()
+                except OSError:
+                    gone = True
+                return not gone
+            
+            tell({"status": "waiting", "backend": "native"})
             
             # Progress callback with preview support
             def progress_callback(step, total, preview=None):
                 progress_data = {"completed": step, "total": total}
                 if preview:
                     progress_data["preview"] = preview
-                try:
-                    self.wfile.write(json.dumps(progress_data).encode() + b"\n")
-                    self.wfile.flush()
-                except:
-                    pass
+                return tell(progress_data)
             
-            # Generate
-            image_base64 = generate_with_native(request_data, progress_callback)
+            with generate_lock:
+                model = request_data.get("model") or NATIVE_MODELS[0]
+                request_data["model"] = model
+                if diffusers_pipeline is None or diffusers_model_name != model:
+                    tell({"status": "loading", "model": model})
+                    load_diffusers_pipeline(model)
+                if tell({"status": "generating", "backend": "native"}) and tell({"status": "generating", "backend": "native"}):
+                    image_base64 = generate_with_native(request_data, progress_callback)
+                if gone:
+                    print("✋ Stopped: the page cancelled it")
+                    return
             
             if image_base64:
                 # Save to history
-                save_to_history(image_base64, request_data, "native")
+                saved_id = save_to_history(image_base64, request_data, "native")
                 
                 # Send result
-                result = {"done": True, "image": image_base64}
+                result = {"done": True, "image": image_base64, "id": saved_id, "seed": request_data["seed"]}
                 self.wfile.write(json.dumps(result).encode() + b"\n")
                 self.wfile.flush()
                 print("✅ Image generated successfully")
@@ -725,7 +770,6 @@ class ProxyHandler(BaseHTTPRequestHandler):
             # Send initial progress
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             
@@ -738,10 +782,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
             
             if image_base64:
                 # Save to history
-                save_to_history(image_base64, request_data, "sd-webui")
+                saved_id = save_to_history(image_base64, request_data, "sd-webui")
                 
                 # Send result
-                result = {"done": True, "image": image_base64}
+                result = {"done": True, "image": image_base64, "id": saved_id, "seed": request_data["seed"]}
                 self.wfile.write(json.dumps(result).encode() + b"\n")
                 self.wfile.flush()
                 print("✅ Image generated successfully")
@@ -765,7 +809,6 @@ class ProxyHandler(BaseHTTPRequestHandler):
             error_body = e.read() if e.fp else b""
             self.send_response(e.code)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(error_body or json.dumps({"error": str(e)}).encode())
         except urllib.error.URLError as e:
@@ -832,6 +875,21 @@ class ProxyHandler(BaseHTTPRequestHandler):
         except Exception as e:
             self.send_error_json(500, f"Failed to load image: {e}")
     
+    def get_history_picture(self):
+        """Return the picture itself"""
+        image_name = parse_history_id(self.path)
+        image_path = resolve_history_path(image_name, ".png") if image_name else None
+        if not image_path or not image_path.exists():
+            self.send_error_json(404, "Image not found")
+            return
+        content = image_path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.end_headers()
+        self.wfile.write(content)
+    
     def delete_history_item(self):
         """Delete a history item"""
         image_name = parse_history_id(self.path)
@@ -870,33 +928,38 @@ class ProxyHandler(BaseHTTPRequestHandler):
 # ============ MAIN ============
 
 def main():
+    global HOST, PORT
+    parser = argparse.ArgumentParser(description="OllamaForge: make pictures on this computer")
+    parser.add_argument("--port", type=int, default=PORT, help=f"port to use (default {PORT})")
+    parser.add_argument("--host", default=HOST,
+                        help="address to listen on. The default is this computer only; "
+                             "0.0.0.0 lets everyone on your network use it and see your pictures")
+    args = parser.parse_args()
+    HOST, PORT = args.host, args.port
+    
     ensure_history_dir()
     
-    # Check which backends are available
     print("🔍 Checking available backends...")
     for backend_id, backend in BACKENDS.items():
         available = check_backend_status(backend_id)
         status = "✅ Available" if available else "❌ Not running"
         print(f"   {backend['name']}: {status}")
     
-    # Warm up models for faster first generation
-    warmup_models()
+    httpd = ThreadingHTTPServer((HOST, PORT), ProxyHandler)
     
-    server_address = ("", PORT)
-    httpd = ThreadingHTTPServer(server_address, ProxyHandler)
+    # The first start downloads a model, so load it while the page is already open
+    threading.Thread(target=warmup_models, daemon=True).start()
     
-    print(f"🚀 DreamForge - Optimized Local AI Image Generator")
-    print(f"📡 Server running on http://localhost:{PORT}")
-    print(f"🎨 Backends: Native (Diffusers), Ollama, SD WebUI, ComfyUI")
-    print(f"💡 Models pre-loaded and ready for instant generation!")
-    print(f"⚡ Optimized for local performance with GPU acceleration")
-    print(f"Press Ctrl+C to stop")
+    shown = "localhost" if HOST in LOCAL_NAMES else HOST
+    print(f"🖨️  OllamaForge is running on http://{shown}:{PORT}")
+    if HOST not in LOCAL_NAMES:
+        print("⚠️  Everyone on your network can use it and see your pictures")
+    print("Press Ctrl+C to stop")
     
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\\n👋 Shutting down server...")
-        httpd.shutdown()
+        print("\n👋 Shutting down server...")
 
 
 if __name__ == "__main__":

@@ -1,192 +1,60 @@
-# OllamaForge - Local AI Image Generator
+<p align="center"><img src="assets/banner.svg" alt="OllamaForge: a picture being printed in yellow, magenta, cyan and black" width="100%"></p>
 
-![OllamaForge Interface](example.png)
+Type what you want to see, and your own computer makes the picture. You watch it print, one ink at a time. No account and no upload: your words and your pictures stay on your computer.
 
-A sleek, modern web interface for generating AI images locally on your machine. Supports multiple backends including native Diffusers, Stable Diffusion WebUI, Ollama, and ComfyUI. Built with performance and ease of use in mind.
+![The app halfway through a picture](assets/app.png)
 
-![OllamaForge](https://img.shields.io/badge/Python-3.8+-blue.svg)
-![License](https://img.shields.io/badge/license-MIT-green.svg)
+## Start it
 
-## Features
+You need Python 3.11 or newer. An NVIDIA card makes a picture in seconds; without one it works too, but takes minutes.
 
-- **Multiple Backends**: Native Diffusers (GPU accelerated), SD WebUI, Ollama, ComfyUI
-- **Live Preview**: Watch your images evolve step-by-step during generation
-- **GPU Acceleration**: Optimized with CUDA support for fast generation
-- **Concurrent Generation**: Queue multiple images at once
-- **Modern UI**: Clean, responsive interface with glassmorphic design
-- **Dark Theme**: Easy on the eyes with smooth animations
-- **Generation History**: Automatically saves all generated images
-- **Full Gallery**: Browse all your creations in a beautiful grid view
-- **Quick Actions**: Download, copy, and fullscreen with one click
-- **Keyboard Shortcuts**: Ctrl+Enter to generate, Escape to close lightbox
-
-## Quick Start
-
-### Prerequisites
-
-- Python 3.8 or higher
-- NVIDIA GPU (recommended for best performance)
-- CUDA Toolkit (for GPU acceleration)
-
-### Installation
-
-1. Clone the repository:
 ```bash
 git clone https://github.com/rar-file/OllamaForge.git
 cd OllamaForge
-```
-
-2. Create and activate a virtual environment:
-```bash
 python -m venv .venv
-.venv\Scripts\activate  # Windows
-source .venv/bin/activate  # Linux/Mac
-```
-
-3. Install dependencies:
-```bash
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-```
-
-### Usage
-
-1. Start the server:
-```bash
 python server.py
 ```
 
-2. Open your browser and navigate to:
-```
-http://localhost:6010
-```
+Then open **http://localhost:6010**. The first start downloads a model of about 2 GB.
 
-3. Select your preferred backend and start generating!
+**Windows with an NVIDIA card:** the normal `torch` download for Windows doesn't use the card. Before `pip install -r requirements.txt`, install the CUDA version with the command from [pytorch.org](https://pytorch.org/get-started/locally/).
 
-## Supported Backends
+## What it can do
 
-### Native Diffusers (Default)
-- **Fastest**: Optimized for local GPU acceleration
-- **Models**: dreamshaper-8, Arcane-Diffusion, stable-diffusion-v1-5, and more
-- **Features**: Live preview, model warmup, xFormers optimization
+- **Watch it happen.** Yellow goes on first, then magenta, cyan and black, following the real steps of the model.
+- **Line up more.** Press Print again while one is running, and the next ones wait their turn. You can stop any of them.
+- **Keep everything.** Every picture is saved in the `history` folder with its words and settings.
+- **Make it again.** Open an old picture and choose *Use these settings*. The same words, settings and seed give the same picture.
 
-### Stable Diffusion WebUI
-- **Endpoint**: `http://localhost:7860`
-- **Features**: Advanced samplers, negative prompts, full SD WebUI features
+`Ctrl` + `Enter` prints. The arrow keys go through your prints, and `Escape` closes them.
 
-### Ollama
-- **Endpoint**: `http://localhost:11434`
-- **Note**: Requires MLX support (Mac only)
+## What makes the pictures
 
-### ComfyUI
-- **Endpoint**: `http://localhost:8188`
-- **Features**: Node-based workflow support
+| | What you need | Good to know |
+|---|---|---|
+| **Built in** | nothing else | Five Stable Diffusion models, picked in the app |
+| **Stable Diffusion WebUI** | [AUTOMATIC1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui) running with `--api` on port 7860 | Uses your own models and samplers |
+| **Ollama** | [Ollama](https://ollama.com/blog/image-generation) with an image model, on port 11434 | `x/z-image-turbo` or `x/flux2-klein` |
 
-## Screenshots
+To add a built-in model, put its Hugging Face name in the `NATIVE_MODELS` list at the top of `server.py`. It has to be a Stable Diffusion 1.x model.
 
-### Generator View
-Clean interface with all controls on the left, generated image on the right with live preview updates.
+## Settings
 
-### Gallery View
-Browse all your generated images in a beautiful grid layout.
-
-### Lightbox
-Full-screen image viewing with download and copy options.
-
-## Configuration
-
-### GPU Optimization
-The server automatically detects and uses CUDA if available. Models are pre-loaded on startup for instant first generation.
-
-### Custom Models
-Edit `server.py` to add your favorite models:
-```python
-MODELS = {
-    "custom-model": {
-        "repo": "author/model-name",
-        "name": "Custom Model",
-        "type": "Stable Diffusion"
-    }
-}
+```bash
+python server.py --port 8080       # another port
+python server.py --host 0.0.0.0    # let other devices on your network use it
 ```
 
-### Port Configuration
-Change the default port (6010) in `server.py`:
-```python
-PORT = 8080  # Your preferred port
-```
+Normally only your own computer can open OllamaForge. With `--host 0.0.0.0`, everyone on your network can use it and see your pictures.
 
-## Keyboard Shortcuts
+## If something goes wrong
 
-- `Ctrl + Enter` - Generate image
-- `Escape` - Close lightbox/modal
-- Click outside modal - Close modal
-
-## Project Structure
-
-```
-ollamaforge/
-├── server.py          # Python backend server
-├── index.html         # Frontend interface
-├── history/           # Generated images storage
-├── requirements.txt   # Python dependencies
-├── .gitignore        # Git ignore rules
-└── README.md         # This file
-```
-
-## Advanced Features
-
-### Live Preview
-Images update every 3 diffusion steps, showing the generation progress in real-time.
-
-### Generation Queue
-Generate multiple images concurrently. Queue status shown with progress bars.
-
-### Smart Caching
-Models are kept in memory for instant subsequent generations.
-
-### Optimizations
-- xFormers for memory-efficient attention
-- VAE slicing for large images
-- Float16 precision for speed
-- Eval mode for inference
-
-## Troubleshooting
-
-### "No backend available"
-Make sure at least one backend is running:
-- For native: Dependencies installed correctly
-- For SD WebUI: Server running on port 7860
-- For Ollama: Server running on port 11434
-
-### Slow generation
-- Ensure CUDA is available: Check `torch.cuda.is_available()`
-- Use lower resolution or fewer steps
-- Close other GPU-intensive applications
-
-### Out of memory
-- Reduce image resolution
-- Lower batch size to 1
-- Enable VAE slicing (already enabled by default)
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+- **It's slow.** Run `python -c "import torch; print(torch.cuda.is_available())"`. If it says `False`, your graphics card isn't being used.
+- **Out of memory.** Choose a smaller size.
+- **WebUI or Ollama says "not running".** Start it first, then reload the page.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-- [Stable Diffusion](https://github.com/Stability-AI/stablediffusion) - The foundation model
-- [Diffusers](https://github.com/huggingface/diffusers) - Hugging Face's diffusion library
-- [AUTOMATIC1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui) - SD WebUI
-- All the amazing model creators on Hugging Face
-
-## Support
-
-For issues, questions, or suggestions, please open an issue on GitHub.
-
----
-
-Made for the AI art community
+[MIT](LICENSE). The lettering is [Archivo](https://github.com/Omnibus-Type/Archivo), under the [Open Font License](fonts/OFL.txt). Each model has its own license on Hugging Face.
